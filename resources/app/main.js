@@ -723,6 +723,13 @@ ipcMain.handle('clipboard:write', async (e, text) => {
   return true;
 });
 
+ipcMain.handle('shell:openExternal', async (e, url) => {
+  const s = String(url || '').trim();
+  if (!/^https?:\/\//i.test(s)) return { ok: false, message: 'Invalid URL' };
+  await shell.openExternal(s);
+  return { ok: true };
+});
+
 ipcMain.handle('db:databases', async () => db.databases(settings()));
 ipcMain.handle('db:tables', async (e, database) => db.tables(settings(), database));
 ipcMain.handle('db:rows', async (e, payload) => db.rows(settings(), payload.database, payload.table, payload.limit, payload.offset));

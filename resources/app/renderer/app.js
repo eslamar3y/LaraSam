@@ -115,6 +115,9 @@ function bindStaticHandlers() {
     const row = e.target.closest('.log-row');
     if (row) row.classList.toggle('open');
   });
+  document.querySelectorAll('[data-ext-url]').forEach((btn) => {
+    btn.onclick = () => api.openExternal(btn.dataset.extUrl);
+  });
   const siteToggle = $('siteOnly');
   if (siteToggle) siteToggle.onclick = () => {
     siteOnly = !siteOnly;

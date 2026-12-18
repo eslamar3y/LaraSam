@@ -428,3 +428,25 @@ html, body {
   padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
 }
 .path-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* sidebar author footer */
+.sidebar-foot {
+  margin-top: auto;
+  padding: 12px 4px 2px;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.author-sig { font-size: 11px; color: var(--text-faint); }
+.author-sig b { color: #a9b1bd; font-weight: 500; }
+.social-links { display: flex; align-items: center; gap: 6px; }
+.social-btn {
+  width: 26px; height: 26px; border-radius: 6px;
+  border: 1px solid var(--border); background: #14181f; color: #8b93a1;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.social-btn.gh:hover { color: #f0f3f7; border-color: #3a4352; background: #1b212b; }
+.social-btn.li:hover { color: #38bdf8; border-color: #1d4f7a; background: #132234; }

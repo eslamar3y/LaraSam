@@ -112,6 +112,12 @@ resources/app/
 
 ---
 
+## Author
+
+Built by **Eslam Marey** — [GitHub](https://github.com/eslamar3y) · [LinkedIn](https://www.linkedin.com/in/eslam-mohamed-marey)
+
+---
+
 ## License
 
 See [LICENSE](LICENSE).

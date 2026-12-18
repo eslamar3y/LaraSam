@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('api', {
   dbInfo: () => ipcRenderer.invoke('db:info'),
   dbCredentials: (siteId) => ipcRenderer.invoke('db:credentials', siteId),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   dbDatabases: () => ipcRenderer.invoke('db:databases'),
   dbTables: (database) => ipcRenderer.invoke('db:tables', database),
   dbRows: (payload) => ipcRenderer.invoke('db:rows', payload),
