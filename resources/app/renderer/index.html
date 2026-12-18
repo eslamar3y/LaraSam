@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: file:;" />
+  <title>LaraSam</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="titlebar">
+    <div class="tb-left">
+      <img class="tb-mark" id="tbMark" src="../brand/mark-16.png" srcset="../brand/mark-16.png 1x, ../brand/mark-32.png 2x, ../brand/mark-64.png 4x" width="16" height="16" alt="" />
+      <span class="tb-title">LaraSam<span class="tb-sep">—</span><span id="tb-site">no site</span></span>
+    </div>
+    <div class="tb-controls">
+      <button class="tb-btn" id="winMin" title="Minimize"><svg width="10" height="10" viewBox="0 0 10 10"><rect x="1" y="4.5" width="8" height="1" fill="currentColor"/></svg></button>
+      <button class="tb-btn" id="winMax" title="Maximize"><svg width="10" height="10" viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor"/></svg></button>
+      <button class="tb-btn tb-close" id="winClose" title="Close"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="section-head">
+        <span class="sh-label">Services</span>
+        <button class="ghost-btn" id="startAll"><span class="play">&#9654;</span> Start all</button>
+      </div>
+      <div class="service-list" id="serviceList"></div>
+
+      <div class="section-head">
+        <span class="sh-label">Sites</span>
+        <span class="count-badge" id="siteCount">0</span>
+        <span class="spacer"></span>
+        <button class="ghost-btn" id="migrateBtn" title="Import projects and databases from Laragon, XAMPP, WAMP or Herd">Migrate</button>
+        <button class="chip-btn" id="newSite">+ New</button>
+      </div>
+      <input type="text" class="site-search hidden" id="siteSearch" placeholder="Filter sites..." autocomplete="off" spellcheck="false" />
+      <div class="site-list" id="siteList"></div>
+
+      <div class="section-head">
+        <span class="sh-label">PHP versions</span>
+        <span class="spacer"></span>
+        <button class="ghost-btn" id="managePhp">Manage</button>
+      </div>
+      <div class="php-chips" id="phpChips"></div>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">&#128193;</div>
+        <h2>No site selected</h2>
+        <p>Add a project folder and LaraSam writes its virtual host and hosts entry for you.</p>
+        <button class="btn primary" id="emptyNew">+ New site</button>
+      </div>
+
+      <div id="siteView" class="site-view hidden">
+        <header class="site-header">
+          <div>
+            <h1 id="siteName">site.test</h1>
+            <div class="site-meta" id="siteMeta"></div>
+          </div>
+          <div class="actions">
+            <button class="btn primary" id="openSite"><span class="ico">&#9679;</span> Open site</button>
+            <button class="btn" id="openFolder"><span class="ico">&#128193;</span> Folder</button>
+            <button class="btn" id="openTerminal" title="Open terminal with this site's PHP in PATH"><span class="ico">&gt;_</span> Terminal</button>
+            <button class="btn" id="openDb"><span class="ico">&#128451;</span> Database</button>
+            <button class="btn icon-only" id="moreBtn">&#8943;</button>
+          </div>
+        </header>
+
+        <div class="cards">
+          <section class="card">
+            <div class="card-head">
+              <span>Site details</span>
+              <button class="link-btn" id="editSite">Edit</button>
+            </div>
+            <div class="details" id="siteDetails"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <span>Virtual host</span>
+              <button class="link-btn" id="openConfig">Open config</button>
+            </div>
+            <pre class="vhost" id="vhostBox"></pre>
+            <div class="hosts-line" id="hostsLine"></div>
+          </section>
+        </div>
+
+        <section class="logs">
+          <div class="logs-head">
+            <span class="logs-title">Logs</span>
+            <span class="live-pill" id="livePill"><span class="live-dot"></span>Live</span>
+            <div class="log-tabs" id="logTabs">
+              <button class="tab active" data-src="all">All</button>
+              <button class="tab" data-src="nginx">Web</button>
+              <button class="tab" data-src="php">PHP</button>
+              <button class="tab" data-src="mysql">MySQL</button>
+              <button class="tab" data-src="redis">Redis</button>
+            </div>
+            <button class="tab" id="siteOnly" title="Only lines for the selected site">This site</button>
+            <button class="tab" id="errorsOnly" title="Only errors, warnings and slow queries">Errors</button>
+            <span class="log-badge hidden" id="logBadge"></span>
+            <span class="spacer"></span>
+            <input type="text" class="log-search" id="logSearch" placeholder="Filter logs..." autocomplete="off" spellcheck="false" />
+            <button class="icon-btn" id="clearLogs" title="Clear">&#128465;</button>
+            <button class="icon-btn" id="expandLogs" title="Expand logs">&#9974;</button>
+          </div>
+          <div class="log-rows" id="logRows"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-root hidden" id="modalRoot">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal" id="modalBox"></div>
+  </div>
+  <div class="toast-root" id="toastRoot"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

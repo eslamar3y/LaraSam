@@ -1,0 +1,8 @@
+{
+  "name": "larasam",
+  "productName": "LaraSam",
+  "version": "0.6.7",
+  "description": "LaraSam - local PHP/Laravel development environment",
+  "main": "main.js",
+  "private": true
+}

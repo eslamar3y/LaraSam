@@ -1,0 +1,24 @@
+# User data, local sites, SSL certs, MySQL data, and logs (never commit)
+data/
+
+# Downloaded binaries (Nginx, Apache, MySQL, Redis, PHP, phpMyAdmin)
+runtime/
+
+# Electron packaged binaries & local artifacts (keep source in resources/app)
+*.exe
+*.dll
+*.pak
+*.bin
+*.dat
+*.zip
+*.zip.*
+locales/
+LICENSES.chromium.html
+vk_swiftshader_icd.json
+version
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
