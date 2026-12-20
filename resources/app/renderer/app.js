@@ -74,6 +74,12 @@ function bindStaticHandlers() {
   };
   $('openSite').onclick = () => doOpen('site');
   $('openFolder').onclick = () => doOpen('folder');
+  const vscodeBtn = $('openVscode');
+  if (vscodeBtn) vscodeBtn.onclick = async () => {
+    if (!state || !state.activeSite) return;
+    const r = await api.openVscode(state.activeSite.id);
+    if (!r.ok) toast(r.message || 'Could not open VS Code', 'err');
+  };
   const termBtn = $('openTerminal');
   if (termBtn) termBtn.onclick = async () => {
     if (!state || !state.activeSite) return;

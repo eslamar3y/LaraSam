@@ -474,6 +474,41 @@ ipcMain.handle('site:openFolder', async (e, id) => {
   return { ok: true, path: target };
 });
 
+ipcMain.handle('site:openVscode', async (e, id) => {
+  const s = settings();
+  const site = s.sites.find((x) => x.id === id);
+  if (!site) return { ok: false, message: 'Site not found' };
+  const target = site.folder && fs.existsSync(site.folder) ? site.folder : docrootPath(site);
+  if (!target || !fs.existsSync(target)) return { ok: false, message: 'Folder does not exist: ' + target };
+  try {
+    if (isWin) {
+      const candidates = [
+        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe') : '',
+        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Microsoft VS Code', 'Code.exe'),
+        process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code', 'Code.exe') : '',
+      ].filter(Boolean);
+      const exe = candidates.find((p) => fs.existsSync(p));
+      if (exe) {
+        const child = spawn(exe, [target], { detached: true, stdio: 'ignore', windowsHide: true });
+        child.on('error', () => {});
+        child.unref();
+        return { ok: true, path: target };
+      }
+      const comspec = process.env.ComSpec || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+      const child = spawn(comspec, ['/c', 'code', target], { detached: true, stdio: 'ignore', windowsHide: true });
+      child.on('error', () => {});
+      child.unref();
+      return { ok: true, path: target };
+    }
+    const child = spawn('code', [target], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+    return { ok: true, path: target };
+  } catch (err) {
+    return { ok: false, message: 'Could not open VS Code: ' + err.message };
+  }
+});
+
 ipcMain.handle('site:openConfig', async (e, id) => {
   const s = settings();
   const site = s.sites.find((x) => x.id === id);

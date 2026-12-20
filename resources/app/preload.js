@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('api', {
   deleteSite: (id) => ipcRenderer.invoke('site:delete', id),
   openSite: (id) => ipcRenderer.invoke('site:openSite', id),
   openFolder: (id) => ipcRenderer.invoke('site:openFolder', id),
+  openVscode: (id) => ipcRenderer.invoke('site:openVscode', id),
   openTerminal: (id) => ipcRenderer.invoke('site:openTerminal', id),
   openConfig: (id) => ipcRenderer.invoke('site:openConfig', id),
   sslStatus: () => ipcRenderer.invoke('ssl:status'),
