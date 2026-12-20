@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('api', {
   startAll: () => ipcRenderer.invoke('services:startAll'),
   stopAll: () => ipcRenderer.invoke('services:stopAll'),
   selectSite: (id) => ipcRenderer.invoke('site:select', id),
+  inspectFolder: (folder) => ipcRenderer.invoke('site:inspectFolder', folder),
+  pinPhp: (id) => ipcRenderer.invoke('site:pinPhp', id),
   createSite: (payload) => ipcRenderer.invoke('site:create', payload),
   updateSite: (payload) => ipcRenderer.invoke('site:update', payload),
   deleteSite: (id) => ipcRenderer.invoke('site:delete', id),

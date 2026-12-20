@@ -17,7 +17,7 @@ const projects = require('./lib/projects');
 const pma = require('./lib/phpmyadmin');
 const migrate = require('./lib/migrate');
 const envpath = require('./lib/envpath');
-const { makeSite, detectDocroot, detectFramework, slug, dbName, docrootPath } = require('./lib/sites');
+const { makeSite, detectDocroot, detectFramework, detectPinnedPhp, writePhpVersionFile, slug, dbName, docrootPath } = require('./lib/sites');
 
 let win = null;
 let tray = null;
@@ -29,10 +29,37 @@ let busy = {};
 
 function settings() { return store.get(); }
 
+function syncPinnedPhpForSite(site, installed) {
+  if (!site || !site.folder) return false;
+  const pin = detectPinnedPhp(site.folder);
+  if (!pin || !pin.pinned) return false;
+  if (installed.length && !installed.includes(pin.minor)) return false;
+  if (site.php !== pin.minor) {
+    site.php = pin.minor;
+    return true;
+  }
+  return false;
+}
+
+function syncAllPinnedPhp() {
+  const s = settings();
+  const installed = runtimes ? runtimes.installedPhp() : [];
+  let changed = false;
+  for (const site of s.sites || []) {
+    if (syncPinnedPhpForSite(site, installed)) changed = true;
+  }
+  if (changed) {
+    store.save();
+    try { vhosts.writeAll(s, installed); } catch (e) {}
+  }
+  return changed;
+}
+
 function bootstrap() {
   ensureDirs();
   runtimes = new RuntimeManager();
   try { runtimes.ensureLayout(); } catch (e) {}
+  try { syncAllPinnedPhp(); } catch (e) {}
   // Always have a configuration on disk before anything can press Start.
   try { vhosts.writeAll(store.get(), runtimes.installedPhp()); } catch (e) {}
   supervisor = new Supervisor(runtimes, settings);
@@ -238,6 +265,7 @@ async function fullState() {
     sites: s.sites,
     activeSiteId: activeSite ? activeSite.id : null,
     activeSite: activeSite,
+    activeSitePin: activeSite ? detectPinnedPhp(activeSite.folder) : null,
     vhost: activeSite ? vhosts.preview(activeSite, s, runtimes.installedPhp()) : '',
     hostsApplied: activeSite ? hosts.currentEntries().join('\n').includes(activeSite.domain) : false,
     services,
@@ -340,8 +368,34 @@ ipcMain.handle('services:stopAll', async () => {
 
 ipcMain.handle('site:select', async (e, id) => {
   store.patch({ activeSiteId: id });
+  const s = settings();
+  const site = s.sites.find((x) => x.id === id);
+  if (site && syncPinnedPhpForSite(site, runtimes.installedPhp())) {
+    store.save();
+    vhosts.writeAll(s, runtimes.installedPhp());
+    if (await supervisor.isRunning('nginx')) await supervisor.reloadNginx();
+  }
   await pushState();
   return true;
+});
+
+ipcMain.handle('site:inspectFolder', async (e, folder) => {
+  if (!folder || !fs.existsSync(folder)) return { ok: false };
+  return {
+    ok: true,
+    docroot: detectDocroot(folder),
+    framework: detectFramework(folder),
+    phpPin: detectPinnedPhp(folder),
+  };
+});
+
+ipcMain.handle('site:pinPhp', async (e, id) => {
+  const s = settings();
+  const site = s.sites.find((x) => x.id === id);
+  if (!site) return { ok: false, message: 'Site not found' };
+  const r = writePhpVersionFile(site.folder, site.php || '8.3');
+  if (r.ok) await pushState();
+  return r;
 });
 
 async function addSite(payload) {
@@ -350,11 +404,14 @@ async function addSite(payload) {
   if (!folder || !fs.existsSync(folder)) return { ok: false, message: 'Folder does not exist: ' + folder };
   const base = slug(payload.name || path.basename(folder));
   if (s.sites.some((x) => x.name === base)) return { ok: false, message: 'A site named ' + base + ' already exists' };
+  const installed = runtimes.installedPhp();
+  const detected = detectPinnedPhp(folder);
+  const autoPhp = detected && (!installed.length || installed.includes(detected.minor)) ? detected.minor : null;
   const site = makeSite({
     name: base,
     folder,
     domain: (payload.name ? slug(payload.name) : base) + '.' + (s.tld || 'test'),
-    php: payload.php || (runtimes.installedPhp()[0] || '8.3'),
+    php: payload.php || autoPhp || (installed[0] || '8.3'),
     docroot: payload.docroot || detectDocroot(folder),
     framework: detectFramework(folder),
     database: payload.database || dbName(base),

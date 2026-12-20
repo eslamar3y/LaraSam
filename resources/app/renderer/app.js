@@ -394,11 +394,17 @@ function renderSiteView() {
     site.ssl ? 'Local SSL' : 'No SSL yet',
   ].join('<span class="sep">·</span>');
 
+  const pin = state.activeSitePin;
+  const isPinnedMatch = !!(pin && pin.pinned && pin.minor === site.php);
+  const pinUi = site.system ? '' : isPinnedMatch
+    ? `<span class="hint" style="color:#4ade80;margin-left:6px">pinned in ${esc(pin.source)}</span>`
+    : `<button class="mini-btn ghost" id="pinPhpBtn" style="margin-left:6px" title="Write .php-version in project root so teammates get PHP ${esc(site.php)} automatically">Pin .php-version</button>`;
+
   $('siteDetails').innerHTML = `
     <div class="detail full"><div class="lbl">Folder</div><div class="val">${esc(site.folder)}</div></div>
     <div class="detail"><div class="lbl">Document root</div><div class="val">${esc(site.docroot === '.' ? '\\' : site.docroot + '\\')}</div></div>
     <div class="detail"><div class="lbl">Framework</div><div class="val plain">${esc(site.framework)}</div></div>
-    <div class="detail"><div class="lbl">PHP version</div><div class="val">${esc(phpVersion)} · fastcgi</div></div>
+    <div class="detail"><div class="lbl">PHP version</div><div class="val">${esc(phpVersion)} · fastcgi${pinUi}</div></div>
     <div class="detail"><div class="lbl">Database</div><div class="val">${esc(site.database)}</div></div>
     <div class="detail full"><div class="lbl">SSL</div>
       <div class="ssl-row">
@@ -406,6 +412,13 @@ function renderSiteView() {
         ${FEATURES.ssl ? sslButtons(site) : ''}
       </div>
     </div>`;
+
+  const pinBtn = $('pinPhpBtn');
+  if (pinBtn) pinBtn.onclick = async () => {
+    const r = await api.pinPhp(site.id);
+    if (r.ok) toast('Pinned PHP ' + r.minor + ' in ' + r.file, 'ok');
+    else toast(r.message || 'Could not write .php-version', 'err');
+  };
 
   const enable = $('sslEnable');
   if (enable) enable.onclick = async () => {
@@ -884,6 +897,14 @@ function newSiteModal() {
     const base = folder.split(/[\\/]/).pop();
     nameInput.value = base.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     syncDomain();
+    const info = await api.inspectFolder(folder);
+    if (info && info.ok) {
+      if (info.docroot && !$('nsDocroot').value) $('nsDocroot').value = info.docroot;
+      if (info.phpPin && installed.includes(info.phpPin.minor)) {
+        $('nsPhp').value = info.phpPin.minor;
+        toast('Detected PHP ' + info.phpPin.minor + ' from ' + info.phpPin.source, 'ok');
+      }
+    }
   };
   $('nsScan').onclick = () => scanModal();
 
@@ -1396,7 +1417,7 @@ async function migrateModal(initialTab) {
         <input type="checkbox" data-mig-proj="${idx}" ${p.alreadyAdded ? 'disabled' : 'checked'} />
         <div class="mig-row-main">
           <div class="mig-row-name">${esc(p.name)}.${esc(state.settings.tld || 'test')} ${p.alreadyAdded ? '<span class="sys-badge">already added</span>' : ''}</div>
-          <div class="mig-row-sub">${esc(p.framework)} · docroot: ${esc(p.docroot)} · ${esc(p.folder)}</div>
+          <div class="mig-row-sub">${esc(p.framework)}${p.php ? ' · PHP ' + esc(p.php) + ' (' + esc(p.phpSource) + ')' : ''} · docroot: ${esc(p.docroot)} · ${esc(p.folder)}</div>
         </div>
       </label>`).join('');
   };
@@ -1496,7 +1517,10 @@ async function migrateModal(initialTab) {
       const picked = [];
       document.querySelectorAll('[data-mig-proj]:checked').forEach((c) => {
         const p = foundProjects[parseInt(c.dataset.migProj, 10)];
-        if (p) picked.push(Object.assign({}, p, { php: $('migPhp').value }));
+        if (p) {
+          const pickedPhp = (p.php && installed.includes(p.php)) ? p.php : $('migPhp').value;
+          picked.push(Object.assign({}, p, { php: pickedPhp }));
+        }
       });
       if (!picked.length) { toast('Select at least one project to import', 'err'); return; }
       runBtn.disabled = true;

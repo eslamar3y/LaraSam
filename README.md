@@ -14,7 +14,7 @@ Switch between **Nginx** and **Apache**, run multiple **PHP versions (8.1 – 8.
 | --- | :---: | :---: | :---: |
 | 100% Portable folder | ✅ | ✅ | ⚠️ |
 | Switch **Nginx** ↔ **Apache** per click | ✅ | ⚠️ Manual | ❌ Apache only |
-| **Per-site PHP versions** running simultaneously (8.1–8.4) | ✅ | ❌ One active globally | ❌ One version |
+| **Per-site PHP versions** running simultaneously (8.1–8.4) + `.php-version` pinning | ✅ | ❌ One active globally | ❌ One version |
 | One-click trusted local **HTTPS (`.test`)** | ✅ | ⚠️ Manual CA | ❌ |
 | Built-in **Database Explorer** + **Import/Export `.sql`** + **phpMyAdmin** | ✅ | ⚠️ External HeidiSQL | ⚠️ phpMyAdmin only |
 | **Live Log Console** (per-site, errors, slow queries, search) | ✅ | ❌ | ❌ |
@@ -39,9 +39,11 @@ Switch between **Nginx** and **Apache**, run multiple **PHP versions (8.1 – 8.
 
 ### 3. Add Your First Site
 - Click **`+ New`** in the **Sites** section to:
-  - Add an existing project folder (auto-detects Laravel `public/`, WordPress, or plain PHP), **or**
+  - Add an existing project folder (auto-detects Laravel `public/`, WordPress, plain PHP, and `.php-version` / `composer.json` PHP versions), **or**
   - Create a brand-new Laravel project via Composer.
 - LaraSam automatically writes the virtual host, updates your Windows `hosts` file, creates the site's database, and can issue a trusted local SSL certificate.
+- Click **`Pin .php-version`** in Site Details to commit a `.php-version` file (e.g. `8.3`) to your repo so teammates automatically get the exact same PHP runtime on clone.
+- Click **`</> VS Code`** to open the project folder directly in VS Code.
 
 ---
 

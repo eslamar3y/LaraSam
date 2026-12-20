@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
-const { detectDocroot, detectFramework, slug, dbName } = require('./sites');
+const { detectDocroot, detectFramework, detectPinnedPhp, slug, dbName } = require('./sites');
 const { bin, runMysql, SYSTEM_SCHEMAS } = require('./db');
 const { waitForPort, killTree, slash } = require('./util');
 
@@ -196,12 +196,15 @@ function scanFolder(root, existingSites) {
     const hasMarker = ['composer.json', 'artisan', 'index.php', 'wp-config.php', 'index.html', 'public'].some((m) => fs.existsSync(path.join(full, m)));
     if (!hasMarker) continue;
     const s = slug(name);
+    const detectedPhp = detectPinnedPhp(full);
     projects.push({
       name: s,
       folder: full,
       docroot: detectDocroot(full),
       framework: detectFramework(full),
       database: dbName(s),
+      php: detectedPhp ? detectedPhp.minor : null,
+      phpSource: detectedPhp ? detectedPhp.source : null,
       alreadyAdded: existingFolders.has(path.resolve(full).toLowerCase()) || existingNames.has(s),
     });
   }

@@ -1,5 +1,5 @@
 LaraSam - Portable local PHP/Laravel environment for Windows
-Build 0.6.7
+Build 0.6.8
 
 GETTING STARTED
 - Extract LaraSam-portable.zip anywhere writable (avoid Program Files) and run LaraSam.exe.
@@ -10,7 +10,8 @@ GETTING STARTED
 
 FEATURES
 - Switch between Nginx and Apache with one click.
-- Per-site PHP versions (8.1 to 8.4) with independent FastCGI worker pools.
+- Per-site PHP versions (8.1 to 8.4) with independent FastCGI worker pools and committable .php-version pinning.
+- Open in VS Code button, per-site Terminal button, and optional Windows User PATH toggle.
 - Automatic .test virtual hosts, Windows hosts entries, and trusted local HTTPS.
 - Built-in Database Explorer, .sql Import/Export, and one-click phpMyAdmin.
 - Migrate wizard to import projects and databases from Laragon, XAMPP, WAMP, or Herd.
