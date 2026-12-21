@@ -98,7 +98,8 @@ class TunnelManager extends EventEmitter {
     }
 
     return new Promise((resolve) => {
-      const child = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const env = Object.assign({}, process.env, { GODEBUG: 'x509negativeserial=1' });
+      const child = spawn(exe, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let resolved = false;
       let buf = '';
 

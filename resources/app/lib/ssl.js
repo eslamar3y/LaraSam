@@ -21,7 +21,9 @@ function sitePaths(domain) {
 }
 
 function randomSerial() {
-  return crypto.randomBytes(16).toString('hex').replace(/^0/, '1');
+  const buf = crypto.randomBytes(16);
+  buf[0] = (buf[0] & 0x7f) | 0x01;
+  return buf.toString('hex');
 }
 
 function caExists() { return fs.existsSync(CA_CRT) && fs.existsSync(CA_KEY); }
