@@ -39,9 +39,9 @@ const CATALOG = {
   },
   mailpit: {
     label: 'Mailpit',
-    version: 'latest',
-    url: 'https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip',
-    sizeMB: 15,
+    version: '1.21.8',
+    url: 'https://github.com/axllent/mailpit/releases/download/v1.21.8/mailpit-windows-amd64.zip',
+    sizeMB: 11,
     dir: 'mailpit',
   },
 };
