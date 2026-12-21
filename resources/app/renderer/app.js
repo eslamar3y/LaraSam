@@ -87,6 +87,8 @@ function bindStaticHandlers() {
     if (!r.ok) toast(r.message || 'Could not open terminal', 'err');
   };
   $('openDb').onclick = () => doOpen('db');
+  const shareBtn = $('shareSite');
+  if (shareBtn) shareBtn.onclick = () => shareSiteAction();
   $('moreBtn').onclick = () => moreMenu();
   $('editSite').onclick = () => editSiteModal();
   $('openConfig').onclick = async () => {
@@ -193,6 +195,8 @@ function renderServices() {
           <option value="nginx" ${s.server === 'apache' ? '' : 'selected'}>Nginx</option>
           <option value="apache" ${s.server === 'apache' ? 'selected' : ''}>Apache</option>
         </select>` : ''}
+        ${s.id === 'mailpit' && !s.installed ? `<button class="svc-mini" data-install-mailpit="1" title="Download Mailpit (~15 MB)">Install</button>` : ''}
+        ${s.id === 'mailpit' && s.installed ? `<button class="svc-mini" data-mailpit-env="1" title="Copy Laravel MAIL_* .env lines">.env</button>${s.running ? `<button class="svc-mini" data-mailpit-open="1" title="Open Mailpit Web Inbox">Inbox</button>` : ''}` : ''}
         <button class="toggle ${s.running ? 'on' : ''} ${busy[s.id] ? 'busy' : ''}"
           data-toggle="${s.id}" ${s.installed ? '' : 'disabled'} title="${s.running ? 'Stop' : 'Start'} ${esc(s.name)}"></button>
       </div>`;
@@ -217,6 +221,31 @@ function renderServices() {
     if (!res.ok) toast(res.message || 'Could not switch web server', 'err');
     else toast((wanted === 'apache' ? 'Apache' : 'Nginx') + ' is now the web server' + (res.restarted ? ' (restarted)' : ''), 'ok');
     render();
+  };
+
+  const mpInstall = document.querySelector('[data-install-mailpit]');
+  if (mpInstall) mpInstall.onclick = async (e) => {
+    e.stopPropagation();
+    mpInstall.disabled = true;
+    mpInstall.textContent = '...';
+    toast('Downloading Mailpit (~15 MB)...', 'ok');
+    const r = await api.installRuntime('mailpit');
+    if (r && r.ok) toast('Mailpit installed! Toggle it on to catch local emails.', 'ok');
+    else toast((r && r.message) || 'Mailpit install failed', 'err');
+    state = await api.getState();
+    render();
+  };
+  const mpOpen = document.querySelector('[data-mailpit-open]');
+  if (mpOpen) mpOpen.onclick = async (e) => {
+    e.stopPropagation();
+    const r = await api.mailpitOpen();
+    if (!r.ok) toast(r.message, 'err');
+  };
+  const mpEnv = document.querySelector('[data-mailpit-env]');
+  if (mpEnv) mpEnv.onclick = async (e) => {
+    e.stopPropagation();
+    await api.mailpitCopyEnv();
+    toast('Copied Laravel MAIL_* settings (127.0.0.1:' + ((state.mailpit && state.mailpit.smtpPort) || 1025) + ')', 'ok');
   };
 
   document.querySelectorAll('[data-toggle]').forEach((btn) => {
@@ -444,6 +473,50 @@ function renderSiteView() {
   $('vhostBox').innerHTML = highlightVhost(state.vhost || '');
   const hostsOk = state.hostsApplied !== false;
   $('hostsLine').innerHTML = `hosts<span>127.0.0.1 ${esc(site.domain)}</span><span class="${hostsOk ? 'ok' : ''}">${hostsOk ? 'written' : 'not written'}</span>`;
+
+  // Share button state
+  const shareBtn = $('shareSite');
+  const activeTunnel = (state.tunnels || {})[site.id];
+  if (shareBtn) {
+    shareBtn.classList.toggle('sharing', !!activeTunnel);
+    shareBtn.innerHTML = activeTunnel
+      ? '<span class="ico">&#9679;</span> Sharing'
+      : '<span class="ico">&#8599;</span> Share';
+    shareBtn.title = activeTunnel ? ('Live at ' + activeTunnel.url + ' (click to manage)') : 'Share this site online via Cloudflare Tunnel';
+  }
+
+  // Laravel Workers bar
+  const wbar = $('workersBar');
+  if (wbar) {
+    if (site.system) {
+      wbar.classList.add('hidden');
+    } else {
+      wbar.classList.remove('hidden');
+      const sw = (state.workers || {})[site.id] || {};
+      const items = [
+        { kind: 'queue', label: 'Queue', tip: 'php artisan queue:work --tries=3' },
+        { kind: 'schedule', label: 'Schedule', tip: 'php artisan schedule:work' },
+        { kind: 'reverb', label: 'Reverb', tip: 'php artisan reverb:start' },
+        { kind: 'vite', label: 'Vite', tip: 'npm run dev' },
+      ];
+      wbar.innerHTML = `<span class="workers-lbl">Workers</span>` + items.map((it) => {
+        const on = !!(sw[it.kind] && sw[it.kind].running);
+        return `<button class="worker-pill ${on ? 'on' : ''}" data-worker="${it.kind}" title="${esc(it.tip)}"><span class="wdot"></span>${it.label}</button>`;
+      }).join('');
+      wbar.querySelectorAll('[data-worker]').forEach((b) => {
+        b.onclick = async () => {
+          const kind = b.dataset.worker;
+          const on = !!(sw[kind] && sw[kind].running);
+          b.disabled = true;
+          const r = on
+            ? await api.workerStop({ siteId: site.id, kind })
+            : await api.workerStart({ siteId: site.id, kind });
+          b.disabled = false;
+          if (!r.ok) toast(r.message || 'Worker action failed', 'err');
+        };
+      });
+    }
+  }
 }
 
 function highlightVhost(text) {
@@ -1102,6 +1175,7 @@ function phpModal() {
             ${installed.includes(v.minor) ? `<div class="rt-sub" data-php-status="${v.minor}">checking extensions...</div>` : ''}
           </div>
           <div class="rt-state">${installed.includes(v.minor) ? 'installed' : ''}</div>
+          ${installed.includes(v.minor) ? `<button class="btn" data-php-cfg="${v.minor}" title="Extensions & php.ini settings">Settings</button>` : ''}
           <button class="btn" data-install-php="${v.minor}">${installed.includes(v.minor) ? 'Remove' : 'Install'}</button>
         </div>`).join('')}
       <div class="hint">Each version runs its own FastCGI workers, so sites can use different versions at the same time.</div>
@@ -1166,6 +1240,9 @@ function phpModal() {
     el.textContent = describeDiagnostics(d);
     el.title = (d.failures || []).map((f) => f.name + (f.reason ? ': ' + f.reason : '')).join('\n');
     el.style.color = extensionProblems(d).length ? '#f2c46b' : '#5f6773';
+  });
+  document.querySelectorAll('[data-php-cfg]').forEach((b) => {
+    b.onclick = () => phpConfigModal(b.dataset.phpCfg);
   });
   document.querySelectorAll('[data-install-php]').forEach((b) => {
     b.onclick = async () => {
@@ -1556,6 +1633,121 @@ async function migrateModal(initialTab) {
       toast('Migrated ' + r.migrated.length + ' database(s) into LaraSam', 'ok');
     } else {
       toast(r.message || 'Database migration failed', 'err');
+    }
+  };
+}
+
+async function shareSiteAction() {
+  if (!state || !state.activeSite) return;
+  const site = state.activeSite;
+  const existing = (state.tunnels || {})[site.id];
+  if (existing) {
+    showTunnelModal(site, existing.url);
+    return;
+  }
+  const btn = $('shareSite');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sharing...'; }
+  toast('Starting Cloudflare Quick Tunnel (first time downloads cloudflared)...', 'ok');
+  const r = await api.tunnelStart(site.id);
+  if (btn) btn.disabled = false;
+  state = await api.getState();
+  render();
+  if (!r.ok) {
+    toast(r.message || 'Could not start tunnel', 'err');
+    return;
+  }
+  await api.copyText(r.url);
+  showTunnelModal(site, r.url);
+}
+
+function showTunnelModal(site, url) {
+  openModal(`
+    <h3>Live Tunnel · ${esc(site.domain)}</h3>
+    <div class="modal-body">
+      <div class="notice">Your local site is live on a temporary public HTTPS URL (copied to clipboard). Great for testing webhooks or showing a client.</div>
+      <div class="field">
+        <label>Public URL</label>
+        <div class="row">
+          <input type="text" readonly id="tunUrl" value="${esc(url)}" />
+          <button class="btn" id="tunCopy">Copy</button>
+          <button class="btn primary" id="tunOpen">Open</button>
+        </div>
+      </div>
+      <div class="hint">The tunnel stays active until you click Stop sharing or quit LaraSam.</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="tunStop">Stop sharing</button>
+      <button class="btn primary" data-close="1">Keep running</button>
+    </div>`);
+  $('tunCopy').onclick = async () => { await api.copyText(url); toast('URL copied', 'ok'); };
+  $('tunOpen').onclick = () => api.openExternal(url);
+  $('tunStop').onclick = async () => {
+    await api.tunnelStop(site.id);
+    toast('Stopped sharing ' + site.domain, 'ok');
+    closeModal();
+  };
+}
+
+async function phpConfigModal(minor) {
+  const cfg = await api.phpConfigGet(minor);
+  if (!cfg) return;
+  const enabledSet = new Set(cfg.enabledExtensions || []);
+  openModal(`
+    <h3>PHP ${esc(minor)} · Extensions & php.ini</h3>
+    <div class="modal-body">
+      <div class="field-grid">
+        <div class="field"><label>memory_limit</label><input type="text" id="pcMem" value="${esc(cfg.memory_limit)}" /></div>
+        <div class="field"><label>upload_max_filesize</label><input type="text" id="pcUp" value="${esc(cfg.upload_max_filesize)}" /></div>
+        <div class="field"><label>post_max_size</label><input type="text" id="pcPost" value="${esc(cfg.post_max_size)}" /></div>
+        <div class="field"><label>max_execution_time (sec)</label><input type="text" id="pcTime" value="${esc(cfg.max_execution_time)}" /></div>
+      </div>
+      <div class="path-box">
+        <div class="path-head">
+          <div>
+            <div class="rt-name">Xdebug (VS Code / PhpStorm · port 9003)</div>
+            <div class="rt-sub">${cfg.hasXdebug ? 'php_xdebug.dll found in ext/' : 'php_xdebug.dll not found — drop it into ' + esc(cfg.extDir)}</div>
+          </div>
+          <input type="checkbox" id="pcXdebug" ${cfg.xdebug ? 'checked' : ''} ${cfg.hasXdebug ? '' : 'disabled'} style="accent-color:var(--accent);width:16px;height:16px" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Extensions (${cfg.availableExtensions.length} available in ext/)</label>
+        <div class="ext-grid" id="pcExtGrid">
+          ${cfg.availableExtensions.map((name) => `
+            <label class="ext-item">
+              <input type="checkbox" data-ext="${esc(name)}" ${enabledSet.has(name) ? 'checked' : ''} />
+              <span>${esc(name)}</span>
+            </label>`).join('')}
+        </div>
+      </div>
+      <div class="hint">Saving rewrites php.ini and restarts PHP workers automatically if running.</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close="1">Cancel</button>
+      <button class="btn primary" id="pcSave">Save & apply</button>
+    </div>`);
+  $('pcSave').onclick = async () => {
+    const btn = $('pcSave');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    const extensions = [];
+    document.querySelectorAll('[data-ext]:checked').forEach((c) => extensions.push(c.dataset.ext));
+    const r = await api.phpConfigSave({
+      minor,
+      memory_limit: $('pcMem').value.trim(),
+      upload_max_filesize: $('pcUp').value.trim(),
+      post_max_size: $('pcPost').value.trim(),
+      max_execution_time: $('pcTime').value.trim(),
+      xdebug: !!$('pcXdebug').checked,
+      extensions,
+    });
+    btn.disabled = false;
+    btn.textContent = 'Save & apply';
+    if (r.ok) {
+      toast('Saved PHP ' + minor + ' settings' + (r.restarted ? ' (PHP restarted)' : ''), 'ok');
+      closeModal();
+    } else {
+      toast(r.message || 'Could not save PHP settings', 'err');
     }
   };
 }

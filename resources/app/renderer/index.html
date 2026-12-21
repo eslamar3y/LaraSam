@@ -77,6 +77,7 @@
             <button class="btn" id="openVscode" title="Open project folder in VS Code"><span class="ico">&lt;/&gt;</span> VS Code</button>
             <button class="btn" id="openTerminal" title="Open terminal with this site's PHP in PATH"><span class="ico">&gt;_</span> Terminal</button>
             <button class="btn" id="openDb"><span class="ico">&#128451;</span> Database</button>
+            <button class="btn" id="shareSite" title="Share this site online with a temporary Cloudflare Tunnel"><span class="ico">&#8599;</span> Share</button>
             <button class="btn icon-only" id="moreBtn">&#8943;</button>
           </div>
         </header>
@@ -100,6 +101,8 @@
           </section>
         </div>
 
+        <div class="workers-bar hidden" id="workersBar"></div>
+
         <section class="logs">
           <div class="logs-head">
             <span class="logs-title">Logs</span>
@@ -110,6 +113,7 @@
               <button class="tab" data-src="php">PHP</button>
               <button class="tab" data-src="mysql">MySQL</button>
               <button class="tab" data-src="redis">Redis</button>
+              <button class="tab" data-src="worker">Workers</button>
             </div>
             <button class="tab" id="siteOnly" title="Only lines for the selected site">This site</button>
             <button class="tab" id="errorsOnly" title="Only errors, warnings and slow queries">Errors</button>

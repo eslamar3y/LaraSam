@@ -37,6 +37,13 @@ const CATALOG = {
     sizeMB: 3,
     dir: 'redis',
   },
+  mailpit: {
+    label: 'Mailpit',
+    version: 'latest',
+    url: 'https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip',
+    sizeMB: 15,
+    dir: 'mailpit',
+  },
 };
 
 const PHP_BUILDS = {
@@ -99,7 +106,7 @@ class RuntimeManager extends EventEmitter {
       const dir = path.join(RUNTIME, c.dir);
       return { ok: false, message: path.basename(EXPECTED_BIN[id] || 'the program') + ' was not found under ' + dir };
     }
-    const args = id === 'nginx' ? ['-v'] : id === 'apache' ? ['-v'] : id === 'mysql' ? ['--version'] : id === 'redis' ? ['--version'] : ['--version'];
+    const args = id === 'nginx' ? ['-v'] : id === 'apache' ? ['-v'] : id === 'mysql' ? ['--version'] : id === 'redis' ? ['--version'] : id === 'mailpit' ? ['version'] : ['--version'];
     try {
       const r = spawnSync(bin, args, { windowsHide: true, timeout: 15000, encoding: 'utf8' });
       const text = ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/)[0] || '';
@@ -131,6 +138,7 @@ class RuntimeManager extends EventEmitter {
     const wanted = id === 'nginx' ? path.join(base, 'nginx.exe')
       : id === 'mysql' ? path.join(base, 'bin', 'mysqld.exe')
       : id === 'redis' ? path.join(base, 'redis-server.exe')
+      : id === 'mailpit' ? path.join(base, isWin ? 'mailpit.exe' : 'mailpit')
       : id === 'apache' ? path.join(base, 'bin', isWin ? 'httpd.exe' : 'httpd')
       : null;
     if (!wanted) return null;
@@ -257,6 +265,7 @@ const EXPECTED_BIN = {
   apache: path.join('bin', 'httpd.exe'),
   mysql: path.join('bin', 'mysqld.exe'),
   redis: 'redis-server.exe',
+  mailpit: 'mailpit.exe',
 };
 
 function findFile(dir, name, depth) {

@@ -17,6 +17,8 @@ const projects = require('./lib/projects');
 const pma = require('./lib/phpmyadmin');
 const migrate = require('./lib/migrate');
 const envpath = require('./lib/envpath');
+const { WorkerManager } = require('./lib/workers');
+const { TunnelManager } = require('./lib/tunnel');
 const { makeSite, detectDocroot, detectFramework, detectPinnedPhp, writePhpVersionFile, slug, dbName, docrootPath } = require('./lib/sites');
 
 let win = null;
@@ -25,6 +27,8 @@ let isQuitting = false;
 let runtimes = null;
 let supervisor = null;
 let watcher = null;
+let workers = null;
+let tunnels = null;
 let busy = {};
 
 function settings() { return store.get(); }
@@ -64,9 +68,17 @@ function bootstrap() {
   try { vhosts.writeAll(store.get(), runtimes.installedPhp()); } catch (e) {}
   supervisor = new Supervisor(runtimes, settings);
   watcher = new LogWatcher(settings, () => store.get().sites);
+  workers = new WorkerManager(runtimes);
+  tunnels = new TunnelManager();
   runtimes.on('progress', (p) => send('runtime:progress', p));
   supervisor.on('service-error', (e) => send('service:error', e));
   watcher.on('entry', (entry) => send('log:entry', entry));
+  workers.on('log', (entry) => {
+    try { watcher.entries.push(entry); if (watcher.entries.length > 900) watcher.entries.shift(); } catch (e) {}
+    send('log:entry', entry);
+  });
+  workers.on('changed', () => pushState().catch(() => {}));
+  tunnels.on('changed', () => pushState().catch(() => {}));
 }
 
 function findPreviousInstall() {
@@ -269,6 +281,9 @@ async function fullState() {
     vhost: activeSite ? vhosts.preview(activeSite, s, runtimes.installedPhp()) : '',
     hostsApplied: activeSite ? hosts.currentEntries().join('\n').includes(activeSite.domain) : false,
     services,
+    workers: workers ? workers.snapshot() : {},
+    tunnels: tunnels ? tunnels.snapshot() : {},
+    mailpit: { smtpPort: s.mailpitSmtpPort || 1025, uiPort: s.mailpitUiPort || 8025 },
     php: { installed: runtimes.installedPhp(), available: Object.keys(PHP_BUILDS).map((k) => ({ minor: k, version: PHP_BUILDS[k].version })) },
     catalog: Object.keys(CATALOG).map((k) => ({ id: k, label: CATALOG[k].label, version: CATALOG[k].version, sizeMB: CATALOG[k].sizeMB, installed: runtimes.stateOf(k) === 'ready', state: runtimes.stateOf(k) })),
     elevation: hosts.isElevated(),
@@ -862,6 +877,95 @@ ipcMain.handle('env:pathStatus', async () => envpath.status(runtimes));
 ipcMain.handle('env:pathEnable', async (e, minor) => envpath.enable(runtimes, minor));
 ipcMain.handle('env:pathDisable', async () => envpath.disable());
 
+ipcMain.handle('mailpit:open', async () => {
+  const s = settings();
+  const running = await supervisor.isRunning('mailpit');
+  if (!running) return { ok: false, message: 'Mailpit is stopped. Start it from the Services sidebar first.' };
+  const url = 'http://127.0.0.1:' + (s.mailpitUiPort || 8025);
+  await shell.openExternal(url);
+  return { ok: true, url };
+});
+
+ipcMain.handle('mailpit:env', async () => {
+  const s = settings();
+  const text = [
+    'MAIL_MAILER=smtp',
+    'MAIL_HOST=127.0.0.1',
+    'MAIL_PORT=' + (s.mailpitSmtpPort || 1025),
+    'MAIL_USERNAME=null',
+    'MAIL_PASSWORD=null',
+    'MAIL_ENCRYPTION=null',
+  ].join('\n');
+  require('electron').clipboard.writeText(text);
+  return { ok: true, text };
+});
+
+ipcMain.handle('worker:start', async (e, payload) => {
+  const s = settings();
+  const site = s.sites.find((x) => x.id === payload.siteId);
+  if (!site) return { ok: false, message: 'Site not found' };
+  const r = workers.start(site, payload.kind);
+  await pushState();
+  return r;
+});
+ipcMain.handle('worker:stop', async (e, payload) => {
+  const r = workers.stop(payload.siteId, payload.kind);
+  await pushState();
+  return r;
+});
+ipcMain.handle('worker:stopSite', async (e, siteId) => {
+  const r = workers.stopSite(siteId);
+  await pushState();
+  return r;
+});
+
+ipcMain.handle('tunnel:start', async (e, siteId) => {
+  const s = settings();
+  const site = s.sites.find((x) => x.id === siteId);
+  if (!site) return { ok: false, message: 'Site not found' };
+  if (!(await supervisor.isRunning('nginx'))) {
+    return { ok: false, message: 'Start the web server (Nginx or Apache) first before sharing a site.' };
+  }
+  const r = await tunnels.start(site, s);
+  await pushState();
+  return r;
+});
+ipcMain.handle('tunnel:stop', async (e, siteId) => {
+  const r = tunnels.stop(siteId);
+  await pushState();
+  return r;
+});
+
+ipcMain.handle('php:configGet', async (e, minor) => supervisor.getPhpConfig(minor));
+ipcMain.handle('php:configSave', async (e, payload) => {
+  const minor = payload && payload.minor;
+  if (!minor) return { ok: false, message: 'Missing PHP version' };
+  const s = settings();
+  const all = Object.assign({}, s.phpSettings || {});
+  all[minor] = {
+    memory_limit: String(payload.memory_limit || '512M').trim(),
+    upload_max_filesize: String(payload.upload_max_filesize || '128M').trim(),
+    post_max_size: String(payload.post_max_size || '128M').trim(),
+    max_execution_time: String(payload.max_execution_time || '300').trim(),
+    extensions: Array.isArray(payload.extensions) ? payload.extensions : [],
+    xdebug: !!payload.xdebug,
+  };
+  store.patch({ phpSettings: all });
+  supervisor.ensurePhpIni(minor);
+  let restarted = false;
+  if (await supervisor.isRunning('php')) {
+    try {
+      await supervisor.stop('php');
+      await supervisor.start('php');
+      restarted = true;
+    } catch (err) {
+      return { ok: false, message: 'Saved php.ini but PHP restart failed: ' + err.message };
+    }
+  }
+  await pushState();
+  return { ok: true, restarted };
+});
+
 ipcMain.handle('project:create', async (e, payload) => {
   const name = slug(payload.name || '');
   if (!name) return { ok: false, message: 'Give the project a name' };
@@ -950,6 +1054,8 @@ if (!gotLock) {
     event.preventDefault();
     quitting = true;
     try { if (tray) { tray.destroy(); tray = null; } } catch (e) {}
+    try { if (workers) workers.stopAll(); } catch (e) {}
+    try { if (tunnels) tunnels.stopAll(); } catch (e) {}
     try { await migrate.stopTempMysql(); } catch (e) {}
     try { watcher.stop(); } catch (e) {}
     try { await supervisor.stopAll(); } catch (e) {}

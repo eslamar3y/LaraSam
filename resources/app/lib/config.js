@@ -56,6 +56,7 @@ const paths = {
     slow: path.join(DATA, 'logs', 'mysql', 'slow.log'),
   },
   redis: { dir: path.join(DATA, 'redis'), conf: path.join(DATA, 'redis', 'redis.conf') },
+  mailpit: { dir: path.join(DATA, 'mailpit'), db: path.join(DATA, 'mailpit', 'mailpit.db') },
   apache: {
     dir: path.join(DATA, 'apache'),
     conf: path.join(DATA, 'apache', 'httpd.conf'),
@@ -73,7 +74,7 @@ function ensureDirs() {
     paths.data, paths.runtime, paths.run, paths.logs,
     paths.nginx.dir, paths.nginx.sites, paths.nginx.logs,
     paths.php.dir, paths.mysql.dir, paths.mysql.data, path.dirname(paths.mysql.slow),
-    paths.redis.dir, paths.apache.dir, paths.apache.sites, paths.apache.logs,
+    paths.redis.dir, paths.mailpit.dir, paths.apache.dir, paths.apache.sites, paths.apache.logs,
     paths.ssl.dir, paths.ssl.sites,
   ];
   for (const d of dirs) {
@@ -87,7 +88,10 @@ const defaults = {
   httpsPort: 443,
   mysqlPort: 3306,
   redisPort: 6379,
+  mailpitSmtpPort: 1025,
+  mailpitUiPort: 8025,
   phpWorkers: 4,
+  phpSettings: {},
   webServer: 'nginx',
   autoStart: [],
   sites: [],

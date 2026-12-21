@@ -28,6 +28,10 @@ function redisBin(name) {
   if (process.env.LARASAM_REDIS_BIN_DIR) return path.join(process.env.LARASAM_REDIS_BIN_DIR, isWin ? name + '.exe' : name);
   return path.join(RUNTIME, 'redis', isWin ? name + '.exe' : name);
 }
+function mailpitBin() {
+  if (process.env.LARASAM_MAILPIT_BIN) return process.env.LARASAM_MAILPIT_BIN;
+  return path.join(RUNTIME, 'mailpit', isWin ? 'mailpit.exe' : 'mailpit');
+}
 function phpBin(versionDir, name) {
   if (process.env.LARASAM_PHP_BIN_DIR) return path.join(process.env.LARASAM_PHP_BIN_DIR, name);
   return path.join(versionDir, isWin ? name + '.exe' : name);
@@ -162,25 +166,67 @@ class Supervisor extends EventEmitter {
   installed(id) {
     if (id === 'php') return this.phpVersions().length > 0;
     return fs.existsSync(
-      id === 'nginx' ? nginxBin() : id === 'mysql' ? mysqlBin('mysqld') : id === 'redis' ? redisBin('redis-server') : ''
+      id === 'nginx' ? (webServer(this.settings()) === 'apache' ? apacheBin() : nginxBin())
+        : id === 'mysql' ? mysqlBin('mysqld')
+        : id === 'redis' ? redisBin('redis-server')
+        : id === 'mailpit' ? mailpitBin()
+        : ''
     );
   }
 
   /* ---------------- configuration generation ---------------- */
+
+  getPhpConfig(minor) {
+    const dir = this.phpVersionDir(minor);
+    const extDir = path.join(dir, 'ext');
+    const defaultsExt = ['openssl', 'pdo_mysql', 'mysqli', 'mbstring', 'fileinfo', 'curl', 'zip', 'gd', 'exif', 'intl', 'sodium'];
+    const allSaved = (this.settings().phpSettings || {})[minor] || {};
+    const available = [];
+    let hasXdebug = false;
+    try {
+      if (fs.existsSync(extDir)) {
+        for (const f of fs.readdirSync(extDir)) {
+          const m = f.match(/^php_(.+)\.dll$/i);
+          if (!m) continue;
+          const name = m[1].toLowerCase();
+          if (name === 'xdebug') { hasXdebug = true; continue; }
+          if (name === 'opcache') continue;
+          available.push(name);
+        }
+      }
+    } catch (e) {}
+    available.sort();
+    const enabledList = Array.isArray(allSaved.extensions)
+      ? allSaved.extensions
+      : defaultsExt.filter((e) => available.includes(e));
+    return {
+      minor,
+      memory_limit: allSaved.memory_limit || '512M',
+      upload_max_filesize: allSaved.upload_max_filesize || '128M',
+      post_max_size: allSaved.post_max_size || '128M',
+      max_execution_time: String(allSaved.max_execution_time || '300'),
+      xdebug: !!allSaved.xdebug,
+      hasXdebug,
+      extDir,
+      availableExtensions: available,
+      enabledExtensions: enabledList,
+    };
+  }
 
   ensurePhpIni(minor) {
     const dir = this.phpVersionDir(minor);
     const ini = path.join(dir, 'php.ini');
     const logFile = path.join(paths.logs, 'php', minor + '.error.log');
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    const cfg = this.getPhpConfig(minor);
     const ext = (name) => (isWin ? ['extension=' + name] : []);
     const lines = [
       '[PHP]',
       'date.timezone = Africa/Cairo',
-      'memory_limit = 512M',
-      'upload_max_filesize = 128M',
-      'post_max_size = 128M',
-      'max_execution_time = 300',
+      'memory_limit = ' + cfg.memory_limit,
+      'upload_max_filesize = ' + cfg.upload_max_filesize,
+      'post_max_size = ' + cfg.post_max_size,
+      'max_execution_time = ' + cfg.max_execution_time,
       'display_errors = Off',
       'log_errors = On',
       'error_reporting = E_ALL',
@@ -194,10 +240,17 @@ class Supervisor extends EventEmitter {
     if (isWin) {
       const extDir = path.join(dir, 'ext');
       lines.push('extension_dir = "' + slash(extDir) + '"');
-      for (const e of ['openssl', 'pdo_mysql', 'mysqli', 'mbstring', 'fileinfo', 'curl', 'zip', 'gd', 'exif', 'intl', 'sodium']) {
-        // Do not ask PHP for a DLL the build does not ship: that is a startup
-        // warning on every request and it hides the real problem.
+      for (const e of cfg.enabledExtensions) {
         if (fs.existsSync(path.join(extDir, 'php_' + e + '.dll'))) lines.push(...ext(e));
+      }
+      if (cfg.xdebug && fs.existsSync(path.join(extDir, 'php_xdebug.dll'))) {
+        lines.push('');
+        lines.push('[xdebug]');
+        lines.push('zend_extension=xdebug');
+        lines.push('xdebug.mode=debug,develop');
+        lines.push('xdebug.start_with_request=yes');
+        lines.push('xdebug.client_host=127.0.0.1');
+        lines.push('xdebug.client_port=9003');
       }
     }
     if (!isWin) {
@@ -726,6 +779,47 @@ class Supervisor extends EventEmitter {
     return { ok: true };
   }
 
+  /* ---------------- mailpit ---------------- */
+
+  async startMailpit() {
+    const s = this.settings();
+    const smtpPort = s.mailpitSmtpPort || 1025;
+    const uiPort = s.mailpitUiPort || 8025;
+    if (await probePort(smtpPort)) return { ok: true, already: true };
+    const bin = mailpitBin();
+    if (!fs.existsSync(bin)) throw new Error('Mailpit is not installed yet');
+    fs.mkdirSync(paths.mailpit.dir, { recursive: true });
+    const logFile = path.join(paths.logs, 'mailpit.log');
+    const logMark = fileSize(logFile);
+    const child = this.spawnTracked('mailpit', bin, [
+      '--smtp', '127.0.0.1:' + smtpPort,
+      '--listen', '127.0.0.1:' + uiPort,
+      '--database', paths.mailpit.db,
+    ], { cwd: path.dirname(bin) });
+    this.pipeLog(child, logFile);
+    const ok = await waitForPort(smtpPort, true, 8000);
+    if (!ok) {
+      const fresh = newLogLines(logFile, logMark);
+      killTree(child.pid);
+      throw new Error('Mailpit did not start on port ' + smtpPort + (fresh ? ': ' + fresh : ''));
+    }
+    writePid(path.join(paths.run, 'mailpit.pid'), child.pid);
+    return { ok: true, pid: child.pid, smtpPort, uiPort };
+  }
+
+  async stopMailpit() {
+    const s = this.settings();
+    const smtpPort = s.mailpitSmtpPort || 1025;
+    for (const pid of this.childPids('mailpit')) killTree(pid);
+    const pid = readPid(path.join(paths.run, 'mailpit.pid'));
+    if (pid) killTree(pid);
+    if (await probePort(smtpPort)) killByPort(smtpPort);
+    this.children.set('mailpit', []);
+    await waitForPort(smtpPort, false, 6000);
+    try { fs.unlinkSync(path.join(paths.run, 'mailpit.pid')); } catch (e) {}
+    return { ok: true };
+  }
+
   /* ---------------- php workers ---------------- */
 
   async startPhp() {
@@ -781,6 +875,7 @@ class Supervisor extends EventEmitter {
     if (id === 'nginx') return probePort(s.httpPort || 80);
     if (id === 'mysql') return probePort(s.mysqlPort || 3306);
     if (id === 'redis') return probePort(s.redisPort || 6379);
+    if (id === 'mailpit') return probePort(s.mailpitSmtpPort || 1025);
     if (id === 'php') {
       for (const minor of this.runtimes.installedPhp()) {
         if (await probePort(phpPortBase(minor))) return true;
@@ -803,6 +898,7 @@ class Supervisor extends EventEmitter {
     if (id === 'nginx') return s.httpPort || 80;
     if (id === 'mysql') return s.mysqlPort || 3306;
     if (id === 'redis') return s.redisPort || 6379;
+    if (id === 'mailpit') return s.mailpitSmtpPort || 1025;
     return 0;
   }
 
@@ -845,7 +941,7 @@ class Supervisor extends EventEmitter {
 
   async start(id) {
     if (id === 'php') return this.startPhp();
-    if (['nginx', 'mysql', 'redis'].indexOf(id) === -1) throw new Error('Unknown service ' + id);
+    if (['nginx', 'mysql', 'redis', 'mailpit'].indexOf(id) === -1) throw new Error('Unknown service ' + id);
     const claimed = await this.clearPort(id);
     if (claimed && claimed.adopted) {
       return { ok: true, adopted: true, pid: claimed.pid, port: claimed.port };
@@ -855,6 +951,7 @@ class Supervisor extends EventEmitter {
       return this.startNginx();
     }
     if (id === 'mysql') return this.startMysql();
+    if (id === 'mailpit') return this.startMailpit();
     return this.startRedis();
   }
 
@@ -878,6 +975,7 @@ class Supervisor extends EventEmitter {
     if (id === 'nginx') result = await this.stopWebServer();
     else if (id === 'mysql') result = await this.stopMysql();
     else if (id === 'redis') result = await this.stopRedis();
+    else if (id === 'mailpit') result = await this.stopMailpit();
     else if (id === 'php') result = await this.stopPhp();
     else throw new Error('Unknown service ' + id);
     const port = this.servicePort(id);
@@ -894,14 +992,14 @@ class Supervisor extends EventEmitter {
 
   async stopAll() {
     const results = {};
-    for (const id of ['php', 'nginx', 'redis', 'mysql']) {
+    for (const id of ['php', 'nginx', 'mailpit', 'redis', 'mysql']) {
       try { results[id] = await this.stop(id); } catch (e) { results[id] = { ok: false, message: e.message }; }
     }
     return results;
   }
 
   async startAll() {
-    const order = ['mysql', 'redis', 'php', 'nginx'];
+    const order = ['mysql', 'redis', 'mailpit', 'php', 'nginx'];
     const results = {};
     for (const id of order) {
       if (!this.installed(id)) { results[id] = { ok: false, skipped: true, message: 'not installed' }; continue; }
@@ -912,7 +1010,7 @@ class Supervisor extends EventEmitter {
 
   /* Kill anything this app left behind in an earlier run. */
   async cleanupStale() {
-    const targets = ['nginx', 'mysql', 'redis'];
+    const targets = ['nginx', 'mysql', 'redis', 'mailpit'];
     for (const id of targets) {
       const pid = readPid(path.join(paths.run, id + '.pid'));
       if (pid) {
@@ -941,8 +1039,8 @@ class Supervisor extends EventEmitter {
   async snapshot() {
     const s = this.settings();
     const phpVersions = this.runtimes.installedPhp();
-    const [nginxRunning, mysqlRunning, redisRunning, phpRunning] = await Promise.all([
-      this.isRunning('nginx'), this.isRunning('mysql'), this.isRunning('redis'), this.isRunning('php'),
+    const [nginxRunning, mysqlRunning, redisRunning, mailpitRunning, phpRunning] = await Promise.all([
+      this.isRunning('nginx'), this.isRunning('mysql'), this.isRunning('redis'), this.isRunning('mailpit'), this.isRunning('php'),
     ]);
     const { CATALOG } = require('./runtimes');
     const st = (id) => this.runtimes.stateOf(id);
@@ -971,6 +1069,11 @@ class Supervisor extends EventEmitter {
         id: 'redis', name: 'Redis', port: s.redisPort || 6379,
         version: st('redis') === 'ready' ? CATALOG.redis.version : null,
         installed: st('redis') === 'ready', state: st('redis'), running: redisRunning,
+      },
+      {
+        id: 'mailpit', name: 'Mailpit', port: s.mailpitSmtpPort || 1025, uiPort: s.mailpitUiPort || 8025,
+        version: st('mailpit') === 'ready' ? 'SMTP' : null,
+        installed: st('mailpit') === 'ready', state: st('mailpit'), running: mailpitRunning,
       },
     ];
   }
