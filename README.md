@@ -17,7 +17,10 @@ Switch between **Nginx** and **Apache**, run multiple **PHP versions (8.1 – 8.
 | Switch **Nginx** ↔ **Apache** in one click | ✅ | ✅ | ✅ | ❌ Nginx only | ⚠️ Manual | ❌ Apache only |
 | **Multi-PHP per site** simultaneously + `.php-version` pinning | ✅ | ✅ | ✅ | ✅ | ❌ Global only | ❌ One version |
 | **PHP Extensions & `php.ini` Manager** (+ Xdebug toggle) | ✅ | ✅ | ✅ | ⚠️ Pro | ⚠️ Manual | ❌ Manual |
-| **Laravel Workers Manager** (`queue:work`, `schedule`, `reverb`, `vite`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Laravel Workers** (`queue`, `schedule`, `reverb`, `vite`) + **Quick Actions & Sync `.env`** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Database Snapshots** (Time Machine: Save & Restore in 1 click) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Built-in **Dumps Server** (Ray-compatible + `ldump()`) | ✅ | ❌ | ❌ | ⚠️ Pro | ❌ | ❌ |
+| Built-in **AI / MCP Server** (Cursor · Antigravity · Claude) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Built-in **Mailpit** (local email inbox + `.env` copy) | ✅ | ✅ | ✅ | ⚠️ Pro | ❌ | ❌ |
 | One-click **Share Site** (Cloudflare Quick Tunnel, no account) | ✅ | ❌ | ❌ | ⚠️ Expose | ⚠️ Manual | ❌ |
 | One-click trusted local **HTTPS (`.test`)** | ✅ | ✅ | ✅ | ✅ | ⚠️ Manual CA | ❌ |

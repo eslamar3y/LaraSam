@@ -19,6 +19,10 @@ const migrate = require('./lib/migrate');
 const envpath = require('./lib/envpath');
 const { WorkerManager } = require('./lib/workers');
 const { TunnelManager } = require('./lib/tunnel');
+const laravel = require('./lib/laravel');
+const snapshots = require('./lib/snapshots');
+const { DumpServer } = require('./lib/dumps');
+const updater = require('./lib/updater');
 const { makeSite, detectDocroot, detectFramework, detectPinnedPhp, writePhpVersionFile, slug, dbName, docrootPath } = require('./lib/sites');
 
 let win = null;
@@ -29,6 +33,7 @@ let supervisor = null;
 let watcher = null;
 let workers = null;
 let tunnels = null;
+let dumpServer = null;
 let busy = {};
 
 function settings() { return store.get(); }
@@ -70,9 +75,12 @@ function bootstrap() {
   watcher = new LogWatcher(settings, () => store.get().sites);
   workers = new WorkerManager(runtimes);
   tunnels = new TunnelManager();
+  dumpServer = new DumpServer();
+  dumpServer.start();
   runtimes.on('progress', (p) => send('runtime:progress', p));
   supervisor.on('service-error', (e) => send('service:error', e));
   watcher.on('entry', (entry) => send('log:entry', entry));
+  dumpServer.on('dump', (entry) => send('dump:entry', entry));
   workers.on('log', (entry) => {
     try { watcher.entries.push(entry); if (watcher.entries.length > 900) watcher.entries.shift(); } catch (e) {}
     send('log:entry', entry);
@@ -966,6 +974,59 @@ ipcMain.handle('php:configSave', async (e, payload) => {
   return { ok: true, restarted };
 });
 
+ipcMain.handle('laravel:readEnv', async (e, siteId) => {
+  const site = settings().sites.find((x) => x.id === siteId);
+  if (!site) return { ok: false, message: 'Site not found' };
+  return laravel.readEnv(site.folder);
+});
+ipcMain.handle('laravel:writeEnv', async (e, payload) => {
+  const site = settings().sites.find((x) => x.id === payload.siteId);
+  if (!site) return { ok: false, message: 'Site not found' };
+  return laravel.writeEnv(site.folder, payload.content);
+});
+ipcMain.handle('laravel:syncEnv', async (e, siteId) => {
+  const s = settings();
+  const site = s.sites.find((x) => x.id === siteId);
+  if (!site) return { ok: false, message: 'Site not found' };
+  return laravel.syncEnv(site, s);
+});
+ipcMain.handle('laravel:action', async (e, payload) => {
+  const site = settings().sites.find((x) => x.id === payload.siteId);
+  if (!site) return { ok: false, message: 'Site not found' };
+  return laravel.runAction(site, runtimes, payload.actionId, (entry) => {
+    try { watcher.entries.push(entry); if (watcher.entries.length > 1200) watcher.entries.shift(); } catch (err) {}
+    send('log:entry', entry);
+  });
+});
+
+ipcMain.handle('snap:list', async (e, database) => snapshots.list(database));
+ipcMain.handle('snap:create', async (e, payload) => snapshots.create(settings(), payload.database, payload.label));
+ipcMain.handle('snap:restore', async (e, payload) => snapshots.restore(settings(), payload.database, payload.file));
+ipcMain.handle('snap:remove', async (e, payload) => snapshots.remove(payload.database, payload.file));
+
+ipcMain.handle('dumps:get', async () => (dumpServer ? dumpServer.dumps : []));
+ipcMain.handle('dumps:clear', async () => { if (dumpServer) dumpServer.clear(); return true; });
+ipcMain.handle('dumps:helper', async () => ({
+  port: dumpServer ? dumpServer.port : 23517,
+  snippet: dumpServer ? dumpServer.phpHelperSnippet() : '',
+}));
+
+ipcMain.handle('mcp:config', async () => {
+  const scriptPath = path.join(__dirname, 'mcp-server.js');
+  const snippet = JSON.stringify({
+    mcpServers: {
+      larasam: {
+        command: 'node',
+        args: [scriptPath],
+        env: { LARASAM_ROOT: paths.root },
+      },
+    },
+  }, null, 2);
+  return { ok: true, scriptPath, root: paths.root, snippet };
+});
+
+ipcMain.handle('app:checkUpdate', async () => updater.checkForUpdates());
+
 ipcMain.handle('project:create', async (e, payload) => {
   const name = slug(payload.name || '');
   if (!name) return { ok: false, message: 'Give the project a name' };
@@ -1056,6 +1117,7 @@ if (!gotLock) {
     try { if (tray) { tray.destroy(); tray = null; } } catch (e) {}
     try { if (workers) workers.stopAll(); } catch (e) {}
     try { if (tunnels) tunnels.stopAll(); } catch (e) {}
+    try { if (dumpServer) dumpServer.stop(); } catch (e) {}
     try { await migrate.stopTempMysql(); } catch (e) {}
     try { watcher.stop(); } catch (e) {}
     try { await supervisor.stopAll(); } catch (e) {}

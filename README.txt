@@ -1,5 +1,5 @@
 LaraSam - Portable local PHP/Laravel environment for Windows
-Build 0.7.0
+Build 0.8.0
 
 GETTING STARTED
 - Extract LaraSam-portable.zip anywhere writable (avoid Program Files) and run LaraSam.exe.

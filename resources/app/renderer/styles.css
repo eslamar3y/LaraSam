@@ -487,3 +487,16 @@ html, body {
 }
 .ext-item:hover { background: #161b23; }
 .ext-item input { accent-color: var(--accent); margin: 0; }
+.workers-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+.dump-card {
+  margin: 6px 12px; padding: 8px 10px; border-radius: 8px;
+  background: #10141b; border: 1px solid var(--border); user-select: text;
+}
+.dump-head { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--text-dim); margin-bottom: 5px; }
+.dump-lbl { color: #7aa2f7; font-weight: 600; }
+.dump-body { margin: 0; font-family: var(--mono); font-size: 11px; color: #dbe2ec; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+.env-editor {
+  width: 100%; min-height: 300px; background: #0e1218; border: 1px solid #242a33; border-radius: 8px;
+  color: #d7dce3; font-family: var(--mono); font-size: 11.5px; line-height: 1.55; padding: 10px; resize: vertical; outline: none;
+}
+.env-editor:focus { border-color: #33507d; }

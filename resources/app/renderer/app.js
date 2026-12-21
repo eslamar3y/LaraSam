@@ -2,6 +2,7 @@
 
 let state = null;
 let logs = [];
+let dumps = [];
 let logFilter = 'all';
 let logQuery = '';
 let siteQuery = '';
@@ -60,7 +61,10 @@ function bindStaticHandlers() {
   if (migBtn) migBtn.onclick = () => migrateModal();
   $('emptyNew').onclick = () => newSiteModal();
   $('managePhp').onclick = () => phpModal();
-  $('clearLogs').onclick = async () => { await api.clearLogs(); logs = []; renderLogs(); };
+  $('clearLogs').onclick = async () => {
+    if (logFilter === 'dumps') { await api.dumpsClear(); dumps = []; renderLogs(); return; }
+    await api.clearLogs(); logs = []; renderLogs();
+  };
   $('expandLogs').onclick = () => {
     const logsEl = document.querySelector('.logs');
     const siteView = $('siteView');
@@ -153,10 +157,12 @@ async function init() {
     if (first) window.__larasamReady = true;
   });
   api.onLog((entry) => { logs.push(entry); if (logs.length > 900) logs.shift(); appendLog(entry); });
+  api.onDump((entry) => { dumps.push(entry); if (dumps.length > 200) dumps.shift(); if (logFilter === 'dumps') renderLogs(); });
   api.onProgress((p) => updateProgress(p));
   bindStaticHandlers();
   state = await api.getState();
   logs = await api.getLogs();
+  dumps = await api.dumpsGet();
   render();
   if (!state.settings.setupDone && !state.catalog.some((c) => c.installed) && !state.php.installed.length) setTimeout(() => setupModal(), 400);
 }
@@ -507,7 +513,14 @@ function renderSiteView() {
       wbar.innerHTML = `<span class="workers-lbl">Workers</span>` + items.map((it) => {
         const on = !!(sw[it.kind] && sw[it.kind].running);
         return `<button class="worker-pill ${on ? 'on' : ''}" data-worker="${it.kind}" title="${esc(it.tip)}"><span class="wdot"></span>${it.label}</button>`;
-      }).join('');
+      }).join('') + `
+        <span class="workers-sep"></span>
+        <span class="workers-lbl">Laravel</span>
+        <button class="worker-pill" id="qaSyncEnv" title="Sync APP_URL, DB_*, MAIL_* (Mailpit), and REDIS_* in .env">Sync .env</button>
+        <button class="worker-pill" id="qaEditEnv" title="View & edit this project's .env file">.env</button>
+        <button class="worker-pill" data-artisan="clear-cache" title="php artisan optimize:clear">Clear Cache</button>
+        <button class="worker-pill" data-artisan="migrate" title="php artisan migrate --force">Migrate</button>
+        <button class="worker-pill" data-artisan="storage-link" title="php artisan storage:link">Storage Link</button>`;
       wbar.querySelectorAll('[data-worker]').forEach((b) => {
         b.onclick = async () => {
           const kind = b.dataset.worker;
@@ -518,6 +531,28 @@ function renderSiteView() {
             : await api.workerStart({ siteId: site.id, kind });
           b.disabled = false;
           if (!r.ok) toast(r.message || 'Worker action failed', 'err');
+        };
+      });
+      const syncBtn = $('qaSyncEnv');
+      if (syncBtn) syncBtn.onclick = async () => {
+        syncBtn.disabled = true;
+        const r = await api.laravelSyncEnv(site.id);
+        syncBtn.disabled = false;
+        if (r.ok) toast('Synced .env (APP_URL, DB, Mailpit, Redis) — backup saved as .env.larasam.bak', 'ok');
+        else toast(r.message || 'Could not sync .env', 'err');
+      };
+      const editBtn = $('qaEditEnv');
+      if (editBtn) editBtn.onclick = () => envEditorModal(site);
+      wbar.querySelectorAll('[data-artisan]').forEach((b) => {
+        b.onclick = async () => {
+          const orig = b.textContent;
+          b.disabled = true;
+          b.textContent = '...';
+          const r = await api.laravelAction({ siteId: site.id, actionId: b.dataset.artisan });
+          b.disabled = false;
+          b.textContent = orig;
+          if (r.ok) toast(r.label + ' completed', 'ok');
+          else toast(r.message || 'Artisan command failed', 'err');
         };
       });
     }
@@ -592,8 +627,52 @@ function logRowHtml(entry) {
 }
 
 function renderLogs() {
-  const rows = logs.filter(logMatches).slice(-300);
   const box = $('logRows');
+  if (logFilter === 'dumps') {
+    const activeDomain = siteOnly && state && state.activeSite ? String(state.activeSite.domain || '').toLowerCase() : null;
+    const filtered = dumps.filter((d) => {
+      if (activeDomain && d.site && d.site.toLowerCase() !== activeDomain) return false;
+      if (logQuery) {
+        const txt = (d.label + ' ' + d.site + ' ' + d.file + ' ' + JSON.stringify(d.payload)).toLowerCase();
+        if (!txt.includes(logQuery)) return false;
+      }
+      return true;
+    }).slice(-100);
+    if (!filtered.length) {
+      box.innerHTML = `<div class="log-empty">No dumps yet (listening on <code>http://127.0.0.1:23517</code> — compatible with Ray &amp; <code>ldump()</code>). <button class="mini-btn" id="copyDumpHelper" style="margin-left:8px">Copy PHP helper</button></div>`;
+      const ch = $('copyDumpHelper');
+      if (ch) ch.onclick = async () => {
+        const h = await api.dumpsHelper();
+        await api.copyText(h.snippet);
+        toast('Copied ldump() PHP helper to clipboard', 'ok');
+      };
+      return;
+    }
+    box.innerHTML = `<div style="padding:6px 12px 0;display:flex;justify-content:flex-end"><button class="mini-btn" id="copyDumpHelper">Copy PHP helper</button></div>` +
+      filtered.map((d) => {
+        const t = new Date(d.ts);
+        const time = isNaN(t.getTime()) ? '--:--:--' : t.toTimeString().slice(0, 8);
+        const body = typeof d.payload === 'string' ? d.payload : JSON.stringify(d.payload, null, 2);
+        return `<div class="dump-card">
+          <div class="dump-head">
+            <span>${time}</span>
+            <span class="dump-lbl">${esc(d.label)}</span>
+            ${d.site ? `<span>${esc(d.site)}</span>` : ''}
+            ${d.file ? `<span>${esc(d.file)}${d.line ? ':' + d.line : ''}</span>` : ''}
+          </div>
+          <pre class="dump-body">${esc(body)}</pre>
+        </div>`;
+      }).join('');
+    const ch = $('copyDumpHelper');
+    if (ch) ch.onclick = async () => {
+      const h = await api.dumpsHelper();
+      await api.copyText(h.snippet);
+      toast('Copied ldump() PHP helper to clipboard', 'ok');
+    };
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+  const rows = logs.filter(logMatches).slice(-300);
   const counts = logCounts();
   const badge = $('logBadge');
   if (badge) {
@@ -677,6 +756,7 @@ async function openDatabase(startDb) {
       ${state.activeSite && !list.includes(state.activeSite.database) ? `<button class="mini-btn" id="dbCreate">Create ${esc(state.activeSite.database)}</button>` : ''}
       <button class="mini-btn" id="dbImportSql" title="Import a .sql dump into the selected database">Import .sql</button>
       <button class="mini-btn" id="dbExportSql" title="Export the selected database to a .sql file">Export .sql</button>
+      <button class="mini-btn" id="dbSnapshots" title="Save & restore database snapshots (Time Machine)">Snapshots</button>
       <button class="mini-btn" id="dbPma">phpMyAdmin</button>
       <button class="mini-btn" id="dbCopyEnv">Copy .env</button>
     </div>
@@ -816,6 +896,12 @@ async function openDatabase(startDb) {
       toast('Exported ' + activeDb + ' (' + kb + ' KB)', 'ok');
       $('dbStatus').textContent = 'Exported to ' + outFilePath + ' (' + kb + ' KB)';
     }
+  };
+
+  const snapBtn = $('dbSnapshots');
+  if (snapBtn) snapBtn.onclick = () => {
+    if (!activeDb) { toast('Pick a database on the left first', 'err'); return; }
+    snapshotsModal(activeDb);
   };
 
   const pmaBtn = $('dbPma');
@@ -1291,6 +1377,8 @@ function moreMenu() {
       <button class="btn" id="mRoot">Set projects folder</button>
       <button class="btn" id="mHosts">Rewrite hosts entries</button>
       <button class="btn" id="mSetup">Runtimes and downloads</button>
+      <button class="btn" id="mMcp">AI / MCP Server (Cursor · Antigravity · Claude)</button>
+      <button class="btn" id="mUpdate">Check for updates</button>
       <button class="btn" id="mCa">${state.ssl && state.ssl.trusted ? 'Certificate authority: trusted (remove)' : 'Certificate authority: trust LaraSam CA'}</button>
       <div class="hint">Data folder: ${esc(state.paths.data)}<br>Hosts file: ${esc(state.hostsFile)}${state.elevation ? '' : ' (needs administrator to write)'}<br>Local CA: ${esc((state.ssl && state.ssl.caFile) || 'not created yet')}${state.ssl && state.ssl.trusted ? ' (trusted)' : ''}</div>
     </div>
@@ -1300,6 +1388,8 @@ function moreMenu() {
   $('mRoot').onclick = async () => { await api.setSettings({ projectsRoot: '' }); state = await api.getState(); scanModal(); };
   $('mHosts').onclick = async () => { const r = await api.applyHosts(); toast(r.ok ? 'Hosts file updated' : r.message, r.ok ? 'ok' : 'err'); closeModal(); };
   $('mSetup').onclick = () => setupModal();
+  $('mMcp').onclick = () => mcpModal();
+  $('mUpdate').onclick = () => updateModal();
   $('mCa').onclick = async () => {
     if (state.ssl && state.ssl.trusted) {
       const r = await api.sslUntrust();
@@ -1771,6 +1861,144 @@ async function phpConfigModal(minor) {
       toast(r.message || 'Could not save PHP settings', 'err');
     }
   };
+}
+
+async function envEditorModal(site) {
+  const r = await api.laravelReadEnv(site.id);
+  if (!r.ok) { toast(r.message || 'Could not read .env', 'err'); return; }
+  openModal(`
+    <h3>.env · ${esc(site.domain)}</h3>
+    <div class="modal-body">
+      ${!r.exists ? `<div class="notice">.env does not exist yet${r.fromExample ? ' (loaded from .env.example)' : ''}. Click Save to create it.</div>` : ''}
+      <textarea class="env-editor" id="envText" spellcheck="false">${esc(r.content || '')}</textarea>
+      <div class="hint">File: ${esc(r.file)} · Saving creates a backup at .env.larasam.bak.</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="envSyncNow">Sync with LaraSam</button>
+      <span class="spacer"></span>
+      <button class="btn" data-close="1">Cancel</button>
+      <button class="btn primary" id="envSave">Save .env</button>
+    </div>`);
+  $('envSyncNow').onclick = async () => {
+    const sr = await api.laravelSyncEnv(site.id);
+    if (!sr.ok) { toast(sr.message, 'err'); return; }
+    const fresh = await api.laravelReadEnv(site.id);
+    if (fresh.ok && $('envText')) $('envText').value = fresh.content;
+    toast('Synced APP_URL, DB, Mailpit & Redis in .env', 'ok');
+  };
+  $('envSave').onclick = async () => {
+    const wr = await api.laravelWriteEnv({ siteId: site.id, content: $('envText').value });
+    if (wr.ok) { toast('Saved .env', 'ok'); closeModal(); }
+    else toast(wr.message || 'Could not save .env', 'err');
+  };
+}
+
+async function snapshotsModal(database) {
+  const load = async () => {
+    const r = await api.snapList(database);
+    const list = (r && r.snapshots) || [];
+    openModal(`
+      <h3>Database Snapshots · ${esc(database)}</h3>
+      <div class="modal-body">
+        <div class="field">
+          <label>Create new snapshot</label>
+          <div class="row">
+            <input type="text" id="snapLabel" placeholder="before-migration" />
+            <button class="btn primary" id="snapCreate">Save Snapshot</button>
+          </div>
+          <div class="hint">Saved as a .sql snapshot under data\\snapshots\\${esc(database)}\\</div>
+        </div>
+        <div class="mig-list" id="snapList">
+          ${list.length ? list.map((s) => `
+            <div class="mig-row" style="cursor:default">
+              <div class="mig-row-main">
+                <div class="mig-row-name">${esc(s.label)}</div>
+                <div class="mig-row-sub">${esc(new Date(s.createdAt).toLocaleString())} · ${Math.max(1, Math.round(s.bytes / 1024))} KB</div>
+              </div>
+              <button class="mini-btn" data-snap-restore="${esc(s.file)}">Restore</button>
+              <button class="mini-btn ghost" data-snap-del="${esc(s.file)}">Delete</button>
+            </div>`).join('') : '<div class="hint" style="padding:8px">No snapshots yet for this database.</div>'}
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="snapBack">Back to Database</button>
+        <button class="btn" data-close="1">Close</button>
+      </div>`);
+    $('snapBack').onclick = () => openDatabase(database);
+    $('snapCreate').onclick = async () => {
+      const btn = $('snapCreate');
+      btn.disabled = true; btn.textContent = 'Saving...';
+      const label = ($('snapLabel').value || '').trim() || 'snapshot';
+      const res = await api.snapCreate({ database, label });
+      if (res.ok) { toast('Snapshot "' + res.label + '" saved', 'ok'); load(); }
+      else { btn.disabled = false; btn.textContent = 'Save Snapshot'; toast(res.message, 'err'); }
+    };
+    document.querySelectorAll('[data-snap-restore]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = 'Restoring...';
+        const res = await api.snapRestore({ database, file: b.dataset.snapRestore });
+        b.disabled = false; b.textContent = 'Restore';
+        if (res.ok) toast('Restored ' + database + ' (' + res.ms + ' ms)', 'ok');
+        else toast(res.message || 'Restore failed', 'err');
+      };
+    });
+    document.querySelectorAll('[data-snap-del]').forEach((b) => {
+      b.onclick = async () => {
+        await api.snapRemove({ database, file: b.dataset.snapDel });
+        toast('Snapshot deleted', 'ok');
+        load();
+      };
+    });
+  };
+  await load();
+}
+
+async function mcpModal() {
+  const cfg = await api.mcpConfig();
+  openModal(`
+    <h3>AI / MCP Server</h3>
+    <div class="modal-body">
+      <div class="notice">Connect Cursor, Antigravity, Claude Code, or Windsurf directly to LaraSam so your AI assistant can list sites, read per-site Laravel/Web logs, and inspect MySQL tables.</div>
+      <div class="field">
+        <label>MCP Server configuration (paste into your AI editor's MCP settings)</label>
+        <pre class="vhost" style="max-height:200px;border:1px solid #242a33;border-radius:8px">${esc(cfg.snippet || '')}</pre>
+      </div>
+      <div class="hint">Exposed tools: <code>larasam_list_sites</code>, <code>larasam_site_logs</code>, <code>larasam_list_databases</code>, <code>larasam_list_tables</code></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close="1">Close</button>
+      <button class="btn primary" id="mcpCopy">Copy JSON config</button>
+    </div>`);
+  $('mcpCopy').onclick = async () => {
+    await api.copyText(cfg.snippet || '');
+    toast('MCP config copied to clipboard', 'ok');
+  };
+}
+
+async function updateModal() {
+  openModal(`
+    <h3>Check for updates</h3>
+    <div class="modal-body">
+      <div class="hint" id="updStatus">Checking GitHub releases (eslamar3y/LaraSam)...</div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close="1">Close</button></div>`);
+  const r = await api.checkUpdate();
+  const body = document.querySelector('#modalBox .modal-body');
+  const foot = document.querySelector('#modalBox .modal-foot');
+  if (!body || !foot) return;
+  if (!r.ok) {
+    body.innerHTML = `<div class="notice">Could not check for updates: ${esc(r.message)}</div><div class="hint">Current version: v${esc(r.current)}</div>`;
+    return;
+  }
+  if (!r.hasUpdate) {
+    body.innerHTML = `<div class="notice">You are running the latest version: <b>v${esc(r.current)}</b> (latest on GitHub: v${esc(r.latest)}).</div>`;
+    return;
+  }
+  body.innerHTML = `
+    <div class="notice">New version available: <b>v${esc(r.latest)}</b> (you have v${esc(r.current)}). Extract the new zip over your LaraSam folder — your data\\ and runtime\\ stay intact.</div>
+    ${r.notes ? `<pre class="vhost" style="max-height:180px;border:1px solid #242a33;border-radius:8px">${esc(r.notes)}</pre>` : ''}`;
+  foot.innerHTML = `<button class="btn" data-close="1">Later</button><button class="btn primary" id="updDownload">Download v${esc(r.latest)}</button>`;
+  $('updDownload').onclick = () => api.openExternal(r.downloadUrl || r.releaseUrl);
 }
 
 init();
