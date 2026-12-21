@@ -87,11 +87,15 @@ class TunnelManager extends EventEmitter {
       return { ok: false, message: 'Could not download cloudflared: ' + err.message };
     }
 
-    const useSsl = !!site.ssl;
+    const ssl = require('./ssl');
+    const cert = ssl.sitePaths(site.domain);
+    const useSsl = !!(site.ssl && fs.existsSync(cert.crt) && fs.existsSync(cert.key));
     const port = useSsl ? (settings.httpsPort || 443) : (settings.httpPort || 80);
     const origin = (useSsl ? 'https://' : 'http://') + '127.0.0.1:' + port;
     const args = ['tunnel', '--url', origin, '--http-host-header', site.domain];
-    if (useSsl) args.push('--no-tls-verify');
+    if (useSsl) {
+      args.push('--no-tls-verify', '--origin-server-name', site.domain);
+    }
 
     return new Promise((resolve) => {
       const child = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
