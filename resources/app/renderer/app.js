@@ -19,12 +19,16 @@ function toast(message, kind) {
   el.className = 'toast ' + (kind || '');
   el.textContent = message;
   $('toastRoot').appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; }, 4200);
-  setTimeout(() => el.remove(), 4600);
+  setTimeout(() => { el.classList.add('out'); }, 4200);
+  setTimeout(() => el.remove(), 4500);
 }
 
+let modalCloseTimer = null;
 function openModal(html) {
+  if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = null; }
+  const root = $('modalRoot');
   const box = $('modalBox');
+  root.classList.remove('closing');
   box.innerHTML = html;
   const head = box.querySelector('h3');
   if (head && !head.querySelector('.modal-x')) {
@@ -36,12 +40,20 @@ function openModal(html) {
     btn.onclick = () => closeModal();
     head.appendChild(btn);
   }
-  $('modalRoot').classList.remove('hidden');
+  root.classList.remove('hidden');
 }
 function closeModal() {
-  $('modalRoot').classList.add('hidden');
-  $('modalBox').innerHTML = '';
+  const root = $('modalRoot');
+  if (root.classList.contains('hidden')) return;
+  root.classList.add('closing');
   if (api && api.migrateStopTempDb) api.migrateStopTempDb().catch(() => {});
+  if (modalCloseTimer) clearTimeout(modalCloseTimer);
+  modalCloseTimer = setTimeout(() => {
+    root.classList.add('hidden');
+    root.classList.remove('closing');
+    $('modalBox').innerHTML = '';
+    modalCloseTimer = null;
+  }, 145);
 }
 
 function bindStaticHandlers() {
@@ -415,15 +427,25 @@ function sslButtons(site) {
   return bits.join('');
 }
 
+let lastRenderedSiteId = null;
+
 function renderSiteView() {
   const site = state.activeSite;
   if (!site) {
     $('emptyState').classList.remove('hidden');
     $('siteView').classList.add('hidden');
+    lastRenderedSiteId = null;
     return;
   }
   $('emptyState').classList.add('hidden');
-  $('siteView').classList.remove('hidden');
+  const sv = $('siteView');
+  sv.classList.remove('hidden');
+  if (lastRenderedSiteId && lastRenderedSiteId !== site.id) {
+    sv.classList.remove('anim-switch');
+    void sv.offsetWidth;
+    sv.classList.add('anim-switch');
+  }
+  lastRenderedSiteId = site.id;
 
   $('siteName').textContent = site.domain;
   const phpVersion = (state.php.available.find((p) => p.minor === site.php) || {}).version || site.php;
@@ -698,6 +720,7 @@ function appendLog(entry) {
   if (empty) box.innerHTML = '';
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   box.insertAdjacentHTML('beforeend', logRowHtml(entry));
+  if (box.lastElementChild) box.lastElementChild.classList.add('live-new');
   while (box.children.length > 300) box.removeChild(box.firstChild);
   if (nearBottom) box.scrollTop = box.scrollHeight;
 }
