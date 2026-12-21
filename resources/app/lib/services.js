@@ -43,8 +43,8 @@ function pidsOnPort(port) {
     if (isWin) {
       const r = spawnSync('netstat', ['-ano'], { encoding: 'utf8', windowsHide: true, timeout: 8000 });
       for (const line of String(r.stdout || '').split(/\r?\n/)) {
-        if (line.includes(':' + port) && /LISTENING/i.test(line)) {
-          const parts = line.trim().split(/\s+/);
+        const parts = line.trim().split(/\s+/);
+        if (parts.length >= 5 && /LISTENING/i.test(parts[3]) && parts[1].endsWith(':' + port)) {
           const pid = parseInt(parts[parts.length - 1], 10);
           if (pid && pid !== process.pid) pids.add(pid);
         }
