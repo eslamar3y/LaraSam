@@ -109,13 +109,14 @@
             <span class="live-pill" id="livePill"><span class="live-dot"></span>Live</span>
             <div class="log-tabs" id="logTabs">
               <button class="tab active" data-src="all">All</button>
+              <button class="tab" data-src="app">App</button>
               <button class="tab" data-src="nginx">Web</button>
               <button class="tab" data-src="php">PHP</button>
               <button class="tab" data-src="mysql">MySQL</button>
               <button class="tab" data-src="redis">Redis</button>
               <button class="tab" data-src="worker">Workers</button>
             </div>
-            <button class="tab" id="siteOnly" title="Only lines for the selected site">This site</button>
+            <button class="tab active" id="siteOnly" title="Show logs only for the selected site (click to show all sites)">This site</button>
             <button class="tab" id="errorsOnly" title="Only errors, warnings and slow queries">Errors</button>
             <span class="log-badge hidden" id="logBadge"></span>
             <span class="spacer"></span>

@@ -65,6 +65,28 @@ class LogWatcher extends EventEmitter {
     if (fs.existsSync(mysqlErr)) push(mysqlErr, 'mysql', null);
     const redisLog = path.join(paths.logs, 'redis', 'redis.log');
     if (fs.existsSync(redisLog)) push(redisLog, 'redis', null);
+
+    // Per-site Laravel application logs (storage/logs/laravel.log or latest daily laravel-YYYY-MM-DD.log)
+    try {
+      const sites = this.getSites() || [];
+      for (const site of sites) {
+        if (!site || !site.folder || site.system) continue;
+        const dir = path.join(site.folder, 'storage', 'logs');
+        if (!fs.existsSync(dir)) continue;
+        const allLogs = fs.readdirSync(dir).filter((f) => f.endsWith('.log'));
+        const preferred = allLogs.filter((f) => /^laravel/i.test(f));
+        const pool = preferred.length ? preferred : allLogs;
+        const logFiles = pool
+          .map((f) => {
+            const full = path.join(dir, f);
+            let mtime = 0;
+            try { mtime = fs.statSync(full).mtimeMs; } catch (e) {}
+            return { full, mtime };
+          })
+          .sort((a, b) => b.mtime - a.mtime);
+        if (logFiles.length) push(logFiles[0].full, 'app', site.domain);
+      }
+    } catch (e) {}
     return out;
   }
 
@@ -249,6 +271,19 @@ class LogWatcher extends EventEmitter {
         };
       }
       return { ts: new Date().toISOString(), source: 'mysql', level: 'info', message: line.trim().slice(0, 300) };
+    }
+    if (source === 'app') {
+      const m = line.match(/^\[(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[^\]]*)\]\s+([A-Za-z0-9_-]+)\.([A-Z]+):\s*(.*)$/);
+      if (!m) return null; // skip raw stack-trace continuation lines to keep console readable
+      const sev = m[3];
+      const level = /ERROR|CRITICAL|ALERT|EMERGENCY/i.test(sev) ? 'error' : /WARNING|NOTICE/i.test(sev) ? 'warn' : 'info';
+      return {
+        ts: isoOrNow(m[1].replace(' ', 'T')),
+        source: 'app',
+        site: src.site || null,
+        level,
+        message: sev + ': ' + m[4].slice(0, 600),
+      };
     }
     if (source === 'redis') {
       const m = line.match(/^\d+:[A-Z] \d{2} \w{3} \d{4} [\d:.]+ (\S) (.*)$/);

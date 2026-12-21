@@ -5,7 +5,7 @@ let logs = [];
 let logFilter = 'all';
 let logQuery = '';
 let siteQuery = '';
-let siteOnly = false;
+let siteOnly = true;
 let errorsOnly = false;
 let busy = {};
 
@@ -127,11 +127,16 @@ function bindStaticHandlers() {
     btn.onclick = () => api.openExternal(btn.dataset.extUrl);
   });
   const siteToggle = $('siteOnly');
-  if (siteToggle) siteToggle.onclick = () => {
-    siteOnly = !siteOnly;
+  if (siteToggle) {
     siteToggle.classList.toggle('active', siteOnly);
-    renderLogs();
-  };
+    siteToggle.textContent = siteOnly ? 'This site' : 'All sites';
+    siteToggle.onclick = () => {
+      siteOnly = !siteOnly;
+      siteToggle.classList.toggle('active', siteOnly);
+      siteToggle.textContent = siteOnly ? 'This site' : 'All sites';
+      renderLogs();
+    };
+  }
   const errToggle = $('errorsOnly');
   if (errToggle) errToggle.onclick = () => {
     errorsOnly = !errorsOnly;
@@ -533,10 +538,20 @@ function highlightVhost(text) {
 /* -------------------------------- logs -------------------------------- */
 
 function logMatches(entry) {
-  if (logFilter !== 'all' && entry.source !== logFilter) return false;
+  if (logFilter !== 'all') {
+    if (logFilter === 'nginx') {
+      if (entry.source !== 'nginx' && entry.source !== 'apache') return false;
+    } else if (entry.source !== logFilter) {
+      return false;
+    }
+  }
   if (siteOnly) {
-    const site = state.activeSite;
-    if (site && entry.site !== site.domain) return false;
+    const site = state && state.activeSite;
+    if (site) {
+      const domain = String(site.domain || '').toLowerCase();
+      const esite = String(entry.site || '').toLowerCase();
+      if (!esite || (esite !== domain && esite !== 'www.' + domain)) return false;
+    }
   }
   if (errorsOnly && !(entry.level === 'error' || entry.level === 'warn' || entry.level === 'slow' || (entry.status && entry.status >= 400))) return false;
   if (logQuery) {
@@ -549,7 +564,12 @@ function logMatches(entry) {
 function logCounts() {
   let errors = 0;
   let slow = 0;
+  const site = siteOnly && state && state.activeSite ? String(state.activeSite.domain || '').toLowerCase() : null;
   for (const e of logs) {
+    if (site) {
+      const es = String(e.site || '').toLowerCase();
+      if (!es || (es !== site && es !== 'www.' + site)) continue;
+    }
     if (e.level === 'error' || (e.status && e.status >= 500)) errors++;
     if (e.level === 'slow') slow++;
   }
@@ -584,7 +604,8 @@ function renderLogs() {
     badge.classList.toggle('hidden', !bits.length);
   }
   if (!rows.length) {
-    box.innerHTML = `<div class="log-empty">No log lines yet. Start a service and open a site.</div>`;
+    const siteLabel = siteOnly && state && state.activeSite ? (' for ' + state.activeSite.domain) : '';
+    box.innerHTML = `<div class="log-empty">No log lines yet${esc(siteLabel)}. Open the site or switch to "All sites" for global MySQL/Redis logs.</div>`;
     return;
   }
   box.innerHTML = rows.map(logRowHtml).join('');

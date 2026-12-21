@@ -801,7 +801,7 @@ ipcMain.handle('php:remove', async (e, minor) => {
   return { ok: true };
 });
 
-ipcMain.handle('logs:get', async () => watcher.entries.slice(-400));
+ipcMain.handle('logs:get', async () => watcher.entries.slice(-1200));
 ipcMain.handle('logs:clear', async () => { watcher.clear(); return true; });
 
 ipcMain.handle('db:credentials', async (e, siteId) => {
