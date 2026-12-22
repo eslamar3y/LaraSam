@@ -569,7 +569,7 @@ ipcMain.handle('site:openVscode', async (e, id) => {
       ].filter(Boolean);
       const exe = candidates.find((p) => fs.existsSync(p));
       if (exe) {
-        const child = spawn(exe, [target], { detached: true, stdio: 'ignore', windowsHide: true });
+        const child = spawn(exe, [target], { detached: true, stdio: 'ignore', windowsHide: false });
         child.on('error', () => {});
         child.unref();
         return { ok: true, path: target };
