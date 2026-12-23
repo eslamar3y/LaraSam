@@ -63,7 +63,11 @@ const paths = {
     sites: path.join(DATA, 'apache', 'sites'),
     logs: path.join(DATA, 'logs', 'apache'),
   },
-  ssl: { dir: path.join(DATA, 'ssl'), sites: path.join(DATA, 'ssl', 'sites') },
+  ssl: {
+    dir: path.join(DATA, 'ssl'),
+    sites: path.join(DATA, 'ssl', 'sites'),
+    cacert: path.join(DATA, 'ssl', 'cacert.pem'),
+  },
   hostsPending: path.join(DATA, 'hosts.pending'),
   hostsStatus: path.join(DATA, 'hosts.status'),
   elevationScript: path.join(DATA, 'elevate.ps1'),

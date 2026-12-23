@@ -176,6 +176,44 @@ class Supervisor extends EventEmitter {
 
   /* ---------------- configuration generation ---------------- */
 
+  ensureCacert() {
+    const dest = paths.ssl.cacert;
+    try {
+      if (fs.existsSync(dest) && fs.statSync(dest).size > 10000) return dest;
+    } catch (e) {}
+    const bundled = path.join(__dirname, '..', 'vendor', 'cacert.pem');
+    try {
+      if (fs.existsSync(bundled) && fs.statSync(bundled).size > 10000) {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(bundled, dest);
+        return dest;
+      }
+    } catch (e) {}
+    return fs.existsSync(dest) ? dest : null;
+  }
+
+  ensureCacertAsync() {
+    const existing = this.ensureCacert();
+    if (existing) return Promise.resolve(existing);
+    const https = require('https');
+    const dest = paths.ssl.cacert;
+    return new Promise((resolve) => {
+      try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
+      const req = https.get('https://curl.se/ca/cacert.pem', { headers: { 'User-Agent': 'LaraSam' }, timeout: 15000 }, (res) => {
+        if (res.statusCode !== 200) { res.resume(); return resolve(null); }
+        const tmp = dest + '.part';
+        const out = fs.createWriteStream(tmp);
+        res.pipe(out);
+        out.on('finish', () => out.close(() => {
+          try { fs.renameSync(tmp, dest); resolve(dest); } catch (e) { resolve(null); }
+        }));
+        out.on('error', () => resolve(null));
+      });
+      req.on('error', () => resolve(null));
+      req.on('timeout', () => { req.destroy(); resolve(null); });
+    });
+  }
+
   getPhpConfig(minor) {
     const dir = this.phpVersionDir(minor);
     const extDir = path.join(dir, 'ext');
@@ -237,6 +275,12 @@ class Supervisor extends EventEmitter {
       'opcache.enable = 1',
       'session.save_path = "' + slash(path.join(paths.logs, 'php', 'sessions')) + '"',
     ];
+    const cacert = this.ensureCacert();
+    if (cacert && fs.existsSync(cacert)) {
+      const caPath = slash(cacert);
+      lines.push('curl.cainfo = "' + caPath + '"');
+      lines.push('openssl.cafile = "' + caPath + '"');
+    }
     if (isWin) {
       const extDir = path.join(dir, 'ext');
       lines.push('extension_dir = "' + slash(extDir) + '"');
@@ -825,6 +869,7 @@ class Supervisor extends EventEmitter {
   async startPhp() {
     const versions = this.phpVersions();
     if (!versions.length) throw new Error('No PHP version is installed yet');
+    await this.ensureCacertAsync();
     const workers = Math.max(1, this.settings().phpWorkers || 4);
     const started = [];
     for (const minor of versions) {
